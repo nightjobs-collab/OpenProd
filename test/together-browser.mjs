@@ -63,7 +63,7 @@ test("people edit, undo, record and play one song together", async (t) => {
   await cleo.evaluate(() => { const x = openprod.project.tracks.find((k) => k.code !== undefined); x.code = 'globalThis.ran = 1; return s("bd")'; openprod.compile(x); openprod.changed(); });
   await settle();
   assert.deepEqual(await Promise.all(all.map((p) => p.evaluate(() => globalThis.ran))), [undefined, undefined, 1].map((x) => x ?? undefined));
-  assert.match(await host.evaluate(() => [...openprod.codeErrors.values()].join()), /Someone else wrote this code/);
+  assert.match(await host.evaluate(() => [...openprod.codeErrors.values()].join()), /This code came from another person or an imported file/);
   // Play together.
   for (const p of all) { await panel(p); await p.getByLabel("Play together").check(); await close(p); }
   await ben.evaluate(() => { openprod.engine.mode = "arrange"; openprodApi.play(4); });

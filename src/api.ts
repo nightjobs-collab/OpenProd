@@ -32,7 +32,12 @@ export const api = {
   version: 1,
   // ----- project -----
   project: (): Project => app.project,
-  async importProject(raw: string) { app.setProject(await unpack(raw, app.ctx)); await app.ensureSamples(); },
+  async importProject(raw: string) {
+    const p = await unpack(raw, app.ctx);
+    app.holdProjectCode(p);
+    app.setProject(p);
+    await app.ensureSamples();
+  },
   load(p: Project | string) { app.setProject(typeof p === "string" ? JSON.parse(p) : p); },
   save: () => JSON.stringify(app.project),
   view(v: View) { app.view = v; app.render(); },

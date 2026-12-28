@@ -2,18 +2,14 @@ import { PluginHost, type Slot } from "../core/plugins.ts";
 import { newTrack, uid, type PluginRef, type Track } from "../core/project.ts";
 import { app } from "./app.ts";
 import { button, h, icon, toast } from "./dom.ts";
+import { distrustPlugin, isPluginTrusted, pluginSource, trustPlugin, trustedPlugins } from "../io/plugin-trust.ts";
 
 // Plugins are programs from other websites, and a program that runs here can read and change everything OpenProd
-// keeps in this browser. So a site is asked about once, by name, and a song can never load one on its own.
-const SITES = "openprod-plugin-sites", LIST = "openprod-plugins";
+// keeps in this browser. So each exact plugin address is asked about once, and a song can never load one on its own.
+const LIST = "openprod-plugins";
 type Known = { url: string; name: string; instrument: boolean };
 const read = <T>(k: string): T[] => { try { const v = JSON.parse(localStorage.getItem(k) ?? "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
-export const sites = () => read<string>(SITES);
-const origin = (url: string) => { try { return new URL(url).origin; } catch { return ""; } };
 const host = (url: string) => { try { return new URL(url).host; } catch { return url; } };
-export const trusted = (url: string) => !!origin(url) && sites().includes(origin(url));
-const trust = (url: string) => localStorage.setItem(SITES, JSON.stringify([...new Set([...sites(), origin(url)])]));
-export function distrust(site: string) { localStorage.setItem(SITES, JSON.stringify(sites().filter((s) => s !== site))); }
 
 const CDN = "https://cdn.jsdelivr.net/npm/burns-audio-wam@0.2.54/dist/plugins/";
 const EXAMPLES: (Known & { about: string })[] = [
@@ -25,7 +21,7 @@ const EXAMPLES: (Known & { about: string })[] = [
 
 // Settings are read back from open plugins every few seconds, because plugins do not say when a knob moves.
 export function attachPlugins() {
-  app.engine.plugins = new PluginHost(app.ctx, trusted);
+  app.engine.plugins = new PluginHost(app.ctx, isPluginTrusted);
   app.engine.plugins.onReady = (s) => {
     app.engine.pluginReady();
     const name = s.wam?.descriptor?.name ?? s.wam?.name;
@@ -57,10 +53,17 @@ export function pluginPanel(t: Track, id: string, ref: PluginRef, instrument = f
 }
 
 function pluginBody(t: Track, id: string, ref: PluginRef, s?: Slot): HTMLElement {
-  if (!trusted(ref.url)) return h("div", { class: "stack plugin-ask" },
-    h("strong", null, `${ref.name} is off`),
-    h("p", { class: "muted sm" }, "This song uses a plugin from ", h("b", null, host(ref.url)), ". A plugin can read and change everything OpenProd keeps in this browser. Turn it on only if you trust that site. Until then the sound passes by it."),
-    button(`Trust ${host(ref.url)} and turn it on`, () => { trust(ref.url); app.changed({ rebuild: true }); }, { class: "sm" }));
+  if (!isPluginTrusted(ref.url)) {
+    const source = pluginSource(ref.url);
+    return h("div", { class: "stack plugin-ask" },
+      h("strong", null, `${ref.name} is off`),
+      h("p", { class: "muted sm" }, "This song uses a plugin from this address. A plugin can read and change everything OpenProd keeps in this browser. Turn it on only if you trust this plugin. Until then the sound passes by it."),
+      h("code", { class: "plugin-url" }, ref.url),
+      source ? button("Trust this plugin and turn it on", () => {
+        if (!trustPlugin(ref.url)) { toast("Could not save plugin trust on this device.", "error"); return; }
+        app.changed({ rebuild: true });
+      }, { class: "sm" }) : h("p", { class: "muted sm" }, "This plugin address is not valid."));
+  }
   if (s?.error) return h("div", { class: "stack plugin-ask" }, h("strong", null, `${ref.name} did not load`), h("p", { class: "muted sm" }, s.error), button("Try again", () => { app.engine.plugins!.remove(id); app.changed({ rebuild: t }); }, { class: "sm" }));
   if (!s?.wam) return h("p", { class: "muted sm" }, `Loading ${ref.name} from ${host(ref.url)}...`);
   return gui(s);
@@ -101,9 +104,14 @@ export function pluginDialog() {
   const say = h("p", { role: "alert" }), d = h("dialog", { class: "song-dialog plugin-dialog", "aria-label": "Plugins" });
   const add = (k: Known) => {
     if (!k.instrument && !app.track) { say.textContent = "Select a track first."; return; }
-    if (!trusted(k.url)) {
-      say.replaceChildren(h("span", null, "A plugin is a program from ", h("b", null, host(k.url)), ". It can read and change everything OpenProd keeps in this browser. Add it only if you trust that site. "),
-        button(`Trust ${host(k.url)} and add ${k.name}`, () => { trust(k.url); add(k); }, { class: "sm primary" }));
+    if (!isPluginTrusted(k.url)) {
+      if (!pluginSource(k.url)) { say.textContent = "That plugin address is not valid."; return; }
+      say.replaceChildren(h("span", null, "A plugin is a program from another website. It can read and change everything OpenProd keeps in this browser. Add it only if you trust this exact address. "),
+        h("code", { class: "plugin-url" }, pluginSource(k.url)), " ",
+        button(`Trust this plugin and add ${k.name}`, () => {
+          if (!trustPlugin(k.url)) { say.textContent = "Could not save plugin trust on this device."; return; }
+          add(k);
+        }, { class: "sm primary" }));
       return;
     }
     localStorage.setItem(LIST, JSON.stringify([k, ...read<Known>(LIST).filter((x) => x.url !== k.url)].slice(0, 60)));
@@ -117,13 +125,20 @@ export function pluginDialog() {
   };
   url.onkeydown = (e) => { if (e.key === "Enter") void go(); };
   const mine = read<Known>(LIST).filter((k) => typeof k?.url === "string" && !EXAMPLES.some((e) => e.url === k.url)), row = (k: Known, about: string) => h("button", { class: "mi", onclick: () => add(k) }, h("span", null, icon(k.instrument ? "synth" : "plugin"), " ", k.name), h("span", { class: "muted xs" }, about));
+  const trusted = trustedPlugins();
   d.append(h("div", { class: "song-line" }, h("h2", null, "Plugins"), button(icon("x"), () => d.close(), { title: "Close" })),
     h("p", { class: "muted sm" }, "OpenProd runs plugins made for browsers, called Web Audio Modules 2. VST, AU and AAX files cannot run in any browser."),
     say,
     ...(mine.length ? [h("h3", null, "Used before"), h("div", { class: "plug-list" }, ...mine.map((k) => row(k, host(k.url))))] : []),
     h("h3", null, "Free ones to try"), h("div", { class: "plug-list" }, ...EXAMPLES.map((k) => row(k, k.about))),
     h("h3", null, "From an address"), h("div", { class: "song-line" }, url, kind, button("Add", go, { class: "primary" })),
-    sites().length ? h("details", null, h("summary", null, "Sites you trust"), ...sites().map((s) => h("div", { class: "song-line" }, h("span", null, host(s)), button("Stop trusting", (e) => { distrust(s); (e.currentTarget as HTMLElement).parentElement!.remove(); app.engine.plugins?.prune(new Set()); app.changed({ rebuild: true }); toast(`${host(s)} is no longer trusted. Reload the page to clear what already ran.`); }, { class: "xs ghost" })))) : h("span"));
+    trusted.length ? h("details", null, h("summary", null, "Plugins you trust"), ...trusted.map((source) => h("div", { class: "song-line" }, h("code", { class: "plugin-url" }, source), button("Stop trusting", (e) => {
+      if (!distrustPlugin(source)) { toast("Could not remove plugin trust on this device.", "error"); return; }
+      (e.currentTarget as HTMLElement).closest(".song-line")?.remove();
+      app.engine.plugins?.prune(new Set());
+      app.changed({ rebuild: true });
+      toast(`${host(source)} is no longer trusted. The plugin is off. Reload the page to clear code that already ran.`);
+    }, { class: "xs ghost" })))) : h("span"));
   d.onclose = () => d.remove();
   document.body.append(d);
   d.showModal();

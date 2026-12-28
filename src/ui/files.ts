@@ -64,6 +64,7 @@ export async function openFile() {
       toast(`Added ${smf.tracks.length} track${smf.tracks.length === 1 ? "" : "s"} from ${f.name}`);
     } else {
       const p = await unpack(new TextDecoder().decode(buf), app.ctx);
+      app.holdProjectCode(p);
       app.setProject(p);
     }
   } catch (e) {

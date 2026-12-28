@@ -140,6 +140,58 @@ test("a plugin loads only after a yes, plays, and keeps its settings", async (t)
   assert.ok(Math.abs(await peak() / dry - 0.5) < 0.05);
   await page.evaluate(async () => { const s = [...openprod.engine.plugins.slots.values()][0]; s.wam.audioNode.gain.value = 0.25; });
   assert.ok(Math.abs(await peak() / dry - 0.25) < 0.05);
+  // Trust covers this plugin address only. Another file on the same site still waits for a yes.
+  const trustedRequests = asked;
+  await page.evaluate(() => {
+    openprod.project.tracks[0].fx.push({ id: "l", type: "plugin", on: true, p: {}, plugin: { url: "https://plugins.example/loud/index.js", name: "Loud" } });
+    openprodApi.changed();
+  });
+  await page.waitForTimeout(300);
+  assert.equal(asked, trustedRequests);
+  assert.deepEqual(await page.evaluate(() => [...openprod.engine.plugins.slots.values()].map((s) => !!s.wam)), [true, false]);
+  assert.deepEqual(errors, []);
+});
+
+test("live code from an imported project waits for Run, including after a reload", async (t) => {
+  const { page, errors } = await studio(t);
+  const raw = await page.evaluate(() => {
+    const p = structuredClone(openprod.project);
+    p.name = "Imported code";
+    const x = p.tracks.find((k) => k.code !== undefined);
+    x.code = 'globalThis.__importedCodeRan = 1; return s("bd")';
+    return JSON.stringify(p);
+  });
+  const pick = page.waitForEvent("filechooser");
+  await page.getByTitle("Open, save and export").click();
+  await page.getByText("Open...", { exact: true }).click();
+  await (await pick).setFiles({ name: "code.openprod", mimeType: "application/json", buffer: Buffer.from(raw) });
+  await page.waitForFunction(() => openprod.project.name === "Imported code");
+  const state = () => page.evaluate(() => {
+    const x = openprod.project.tracks.find((k) => k.code !== undefined);
+    return { ran: globalThis.__importedCodeRan, held: openprod.isHeld(x.code), pattern: openprod.engine.patterns.has(x.id), error: openprod.codeErrors.get(x.id) };
+  });
+  const before = await state();
+  assert.equal(before.ran, undefined);
+  assert.equal(before.held, true);
+  assert.equal(before.pattern, false);
+  assert.match(before.error, /Read it, then press Run/);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.waitForTimeout(600);
+  await page.reload();
+  await page.locator(".studio-entry").click();
+  await page.waitForFunction(() => window.openprodApi);
+  const reloaded = await state();
+  assert.deepEqual([reloaded.ran, reloaded.held, reloaded.pattern], [undefined, true, false]);
+  await page.evaluate(() => openprodApi.view("code"));
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.waitForFunction(() => globalThis.__importedCodeRan === 1);
+  const after = await page.evaluate(() => {
+    const x = openprod.project.tracks.find((k) => k.code !== undefined);
+    const out = { ran: globalThis.__importedCodeRan, held: openprod.isHeld(x.code), pattern: openprod.engine.patterns.has(x.id), error: openprod.codeErrors.get(x.id) };
+    openprodApi.stop();
+    return out;
+  });
+  assert.deepEqual(after, { ran: 1, held: false, pattern: true, error: undefined });
   assert.deepEqual(errors, []);
 });
 

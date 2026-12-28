@@ -32,4 +32,4 @@ Some office, school and mobile networks block direct connections. Try another ne
 
 - Invite people you trust with the song and its recordings. The connection is encrypted, and the people in it see each other's internet address.
 - Code from someone else does not run until you open the **Code** view, read it and press Run.
-- Plugins from someone else do not load until you trust the site they come from.
+- Plugins from someone else do not load until you trust their exact address. A different plugin on the same site also needs your yes.
