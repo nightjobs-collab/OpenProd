@@ -1,0 +1,230 @@
+import { saved } from "../io/songs.ts";
+import { formatSize } from "../io/save-health.ts";
+import {
+  BACKUP_EXTENSION, hasRestoreChanges, packBackup, restorePreview, unpackBackup,
+  type BackupAudio, type BackupFile, type BackupManifest, type ExistingDevice, type RestorePreview,
+} from "../io/backup.ts";
+import { applyBackup, audioStats, captureBackup, existingDevice } from "../io/device-backup.ts";
+import { app } from "./app.ts";
+import { button, download, h, icon, pickFile, toast } from "./dom.ts";
+
+// Only pending edits need a save before a backup or restore. An unchanged song keeps its old save time,
+// so a newer copy in a backup can still replace an older one on this device.
+async function keepCurrent() {
+  if (app.status === "Save failed") throw new Error("Save failed. Export this project before restoring a backup.");
+  if (app.status === "Edited" && !app.save(true)) throw new Error("Save failed. Export this project before restoring a backup.");
+  try { await saved(); } catch { /* the status below says whether the save failed */ }
+  if (app.status === "Save failed") throw new Error("Save failed. Export this project before restoring a backup.");
+}
+
+export function openBackupDialog() {
+  const dialog = h("dialog", { class: "song-dialog backup-dialog", "aria-label": "Back up this device" });
+  const include = h("input", { type: "checkbox", checked: true }) as HTMLInputElement;
+  const audioInfo = h("span", { class: "muted xs" }, "Checking local audio...");
+  const status = h("p", { role: "status" });
+  const go = button("Back up this device", async () => {
+    go.disabled = true;
+    status.className = "";
+    status.textContent = "Saving the current song...";
+    try {
+      await keepCurrent();
+      status.textContent = "Collecting songs, library and settings...";
+      const { manifest, files } = await captureBackup({ includeAudio: include.checked });
+      status.textContent = "Packing backup...";
+      const bytes = packBackup(manifest, files);
+      const date = new Date(manifest.createdAt).toISOString().slice(0, 10);
+      download(`openprod-device-${date}${BACKUP_EXTENSION}`, bytes, "application/zip");
+      const audioNote = manifest.includesAudio ? count(manifest.audio.length, "audio file") : "no audio";
+      status.textContent = `Backup saved: ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(manifest.tracks.length, "DJ track")}, ${audioNote}, ${formatSize(bytes.length)}. Keep the file somewhere safe.`;
+      go.textContent = "Back up again";
+    } catch (e) {
+      status.className = "bad";
+      status.textContent = e instanceof Error ? e.message : String(e);
+    } finally {
+      go.disabled = false;
+    }
+  }, { class: "primary" });
+  dialog.append(
+    h("div", { class: "song-line" }, h("h2", null, "Back up this device"), button(icon("x"), () => dialog.close(), { class: "ghost", title: "Close" })),
+    h("p", { class: "muted sm" }, "One file for your songs and earlier versions, DJ library, saved patches, generated genres, MIDI mappings, workspaces, themes and other settings."),
+    h("label", { class: "backup-check" }, include, h("span", null, "Include DJ audio, recordings and local samples", audioInfo)),
+    h("p", { class: "muted xs" }, "Without audio, the backup keeps the DJ library, cues and playlists, but audio files and recordings stay on this device. Waveform caches rebuild when a track loads again."),
+    h("p", { class: "muted xs" }, "Plugin trust and code approvals stay on this device. Plugins and live code wait for your approval after a restore."),
+    status,
+    h("div", { class: "song-line backup-actions" }, button("Close", () => dialog.close()), go),
+  );
+  void audioStats().then(({ count, bytes }) => {
+    audioInfo.textContent = count ? `${count} file${count === 1 ? "" : "s"}, ${formatSize(bytes)} in local audio.` : "No local audio is stored.";
+  }, () => { audioInfo.textContent = "Local audio size is unavailable."; });
+  dialog.onclose = () => dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+function trackName(t: { artist: string; title: string; file: string; id: string }) {
+  const name = [t.artist, t.title].filter(Boolean).join(" - ");
+  return name || t.file || t.id;
+}
+
+function joined(items: string[]) {
+  return items.join(", ");
+}
+
+function count(n: number, one: string, many = one + "s") {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+function alreadyMatch(n: number, one: string, many = one + "s") {
+  return `${count(n, one, many)} already ${n === 1 ? "matches" : "match"}.`;
+}
+
+function section(title: string, ...lines: Array<Node | string | null | false>) {
+  const content = lines.filter(Boolean);
+  if (!content.length) return null;
+  return h("div", { class: "backup-group" }, h("h3", null, title), ...content);
+}
+
+function audioSize(items: BackupAudio[]) {
+  return items.reduce((sum, item) => sum + item.size, 0);
+}
+
+function previewContent(preview: RestorePreview, manifest: BackupManifest) {
+  const box = h("div");
+  const add = (...groups: Array<HTMLElement | null>) => { for (const group of groups) if (group) box.append(group); };
+  if (!hasRestoreChanges(preview)) {
+    box.append(h("p", null, "Nothing will change. The backup matches this device."));
+  }
+  const songLines: Array<Node | null> = [];
+  if (preview.songs.add.length) songLines.push(h("p", null, h("b", null, `Add ${count(preview.songs.add.length, "song")}: `), joined(preview.songs.add.map((s) => s.name)) + "."));
+  if (preview.songs.replace.length) {
+    const newerIds = new Set(preview.songs.newer.map((s) => s.id));
+    const note = preview.songs.replace.some((s) => newerIds.has(s.id)) ? " Includes copies that are newer on this device." : "";
+    songLines.push(h("p", null, h("b", null, `Replace ${count(preview.songs.replace.length, "song")}: `), joined(preview.songs.replace.map((s) => s.name)) + ".", note));
+  }
+  if (preview.songs.keep.length) songLines.push(h("p", null, h("b", null, `Keep ${count(preview.songs.keep.length, "newer song")} on this device: `), joined(preview.songs.keep.map((s) => s.name)) + ". These copies are not changed."));
+  if (preview.songs.same > 0) songLines.push(h("p", { class: "muted xs" }, alreadyMatch(preview.songs.same, "song")));
+  if (preview.versionsToAdd.length) songLines.push(h("p", null, `Add ${count(preview.versionsToAdd.length, "earlier version")}.`));
+  if (preview.activeChanged && preview.opensSong) songLines.push(h("p", null, `Open after restore: ${preview.opensSong}.`));
+  add(section("Songs", ...songLines));
+
+  const djLines: Array<Node | null> = [];
+  if (preview.tracks.add.length) djLines.push(h("p", null, h("b", null, `Add ${count(preview.tracks.add.length, "DJ track")}: `), joined(preview.tracks.add.map(trackName)) + "."));
+  if (preview.tracks.replace.length) djLines.push(h("p", null, h("b", null, `Replace ${count(preview.tracks.replace.length, "DJ track")}: `), joined(preview.tracks.replace.map(trackName)) + "."));
+  if (preview.tracks.same > 0) djLines.push(h("p", { class: "muted xs" }, alreadyMatch(preview.tracks.same, "DJ track")));
+  if (preview.playlists.add.length) djLines.push(h("p", null, h("b", null, `Add ${count(preview.playlists.add.length, "playlist")}: `), joined(preview.playlists.add.map((p) => p.name)) + "."));
+  if (preview.playlists.replace.length) djLines.push(h("p", null, h("b", null, `Replace ${count(preview.playlists.replace.length, "playlist")}: `), joined(preview.playlists.replace.map((p) => p.name)) + "."));
+  if (preview.playlists.same > 0) djLines.push(h("p", { class: "muted xs" }, alreadyMatch(preview.playlists.same, "playlist")));
+  if (preview.generated.add.length) djLines.push(h("p", null, h("b", null, `Add ${count(preview.generated.add.length, "generated sample")}: `), joined(preview.generated.add.map((g) => g.name)) + "."));
+  if (preview.generated.replace.length) djLines.push(h("p", null, h("b", null, `Replace ${count(preview.generated.replace.length, "generated sample")}: `), joined(preview.generated.replace.map((g) => g.name)) + "."));
+  add(section("DJ library and samples", ...djLines));
+
+  const audioLines: Array<Node | null> = [];
+  if (!preview.audio.included) {
+    audioLines.push(h("p", null, "Audio is not included in this backup. Existing audio on this device stays."));
+    audioLines.push(h("p", { class: "muted xs" }, "Songs and DJ tracks from the backup may need their original audio files."));
+  } else if (!manifest.audio.length) {
+    audioLines.push(h("p", null, "No audio files are in this backup."));
+  } else {
+    const parts: string[] = [];
+    if (preview.audio.add.length) parts.push(`add ${count(preview.audio.add.length, "file")} (${formatSize(audioSize(preview.audio.add))})`);
+    if (preview.audio.replace.length) parts.push(`replace ${count(preview.audio.replace.length, "file")} (${formatSize(audioSize(preview.audio.replace))})`);
+    if (parts.length) audioLines.push(h("p", null, h("b", null, "Audio files: "), parts.join("; "), "."));
+    const roles: string[] = [];
+    const roleNames: [keyof RestorePreview["audio"]["byRole"], string][] = [["dj", "DJ audio"], ["sample", "Recordings and samples"], ["other", "Other audio"]];
+    for (const [role, label] of roleNames) {
+      const row = preview.audio.byRole[role];
+      if (!row.add && !row.replace) continue;
+      const bits = [];
+      if (row.add) bits.push(`${row.add} added`);
+      if (row.replace) bits.push(`${row.replace} replaced`);
+      roles.push(`${label}: ${bits.join(", ")}`);
+    }
+    if (roles.length) audioLines.push(h("p", null, roles.join(". ") + "."));
+  }
+  add(section("Audio", ...audioLines));
+
+  const settingLines: Array<Node | null> = [];
+  if (preview.settings.add.length) settingLines.push(h("p", null, h("b", null, "Add settings: "), joined(preview.settings.add.map((s) => s.label)) + "."));
+  if (preview.settings.replace.length) settingLines.push(h("p", null, h("b", null, "Replace settings: "), joined(preview.settings.replace.map((s) => s.label)) + "."));
+  if (preview.settings.same > 0) settingLines.push(h("p", { class: "muted xs" }, alreadyMatch(preview.settings.same, "setting")));
+  add(section("Settings", ...settingLines));
+  return box;
+}
+
+export async function openRestoreBackup() {
+  const [file] = await pickFile(`${BACKUP_EXTENSION},.zip`);
+  if (!file) return;
+  let loaded: BackupFile;
+  try {
+    await keepCurrent();
+    toast("Reading backup...");
+    loaded = await unpackBackup(new Uint8Array(await file.arrayBuffer()));
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), "error");
+    return;
+  }
+  let existing: ExistingDevice;
+  try {
+    existing = await existingDevice();
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), "error");
+    return;
+  }
+  const { manifest, files } = loaded;
+  let overwriteNewer = false;
+
+  const dialog = h("dialog", { class: "song-dialog backup-dialog", "aria-label": "Restore from backup" });
+  const choiceHost = h("div");
+  const previewBox = h("div", { class: "backup-preview" });
+  const status = h("p", { role: "status" });
+  const restore = button("Restore backup", async () => {
+    restore.disabled = true;
+    choiceHost.querySelectorAll("input").forEach((input) => { input.disabled = true; });
+    status.className = "";
+    status.textContent = "Restoring...";
+    try {
+      await applyBackup(manifest, files, { overwriteNewer });
+      status.textContent = "Restored. Reloading the studio...";
+      dialog.close();
+      setTimeout(() => location.reload(), 300);
+    } catch (e) {
+      status.className = "bad";
+      status.textContent = e instanceof Error ? e.message : String(e);
+      restore.disabled = !hasRestoreChanges(restorePreview(manifest, existing, { overwriteNewer }));
+      choiceHost.querySelectorAll("input").forEach((input) => { input.disabled = false; });
+    }
+  }, { class: "primary" });
+
+  const draw = () => {
+    const preview = restorePreview(manifest, existing, { overwriteNewer });
+    choiceHost.replaceChildren();
+    if (preview.songs.newer.length) {
+      const box = h("input", {
+        type: "checkbox",
+        checked: overwriteNewer,
+        onchange: (e: Event) => { overwriteNewer = (e.target as HTMLInputElement).checked; draw(); },
+      }) as HTMLInputElement;
+      choiceHost.append(h("label", { class: "backup-check warn" }, box,
+        h("span", null, `Replace ${count(preview.songs.newer.length, "newer song")} on this device with the backup copies`,
+          h("span", { class: "muted xs" }, " Leave this off to keep the newer copies on this device."))));
+    }
+    previewBox.replaceChildren(previewContent(preview, manifest));
+    restore.disabled = !hasRestoreChanges(preview);
+    restore.title = restore.disabled ? "Nothing to restore." : "";
+  };
+
+  const audioText = manifest.includesAudio ? `${count(manifest.audio.length, "audio file")}` : "audio not included";
+  dialog.append(
+    h("div", { class: "song-line" }, h("h2", null, "Restore from backup"), button(icon("x"), () => dialog.close(), { class: "ghost", title: "Close" })),
+    h("p", { class: "muted sm" }, `Made ${new Date(manifest.createdAt).toLocaleString()}. ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(manifest.tracks.length, "DJ track")}, ${count(manifest.playlists.length, "playlist")}, ${audioText}.`),
+    choiceHost,
+    previewBox,
+    h("p", { class: "muted xs" }, "Items on this device that are not in the backup stay. Plugin trust and code approvals are not restored."),
+    status,
+    h("div", { class: "song-line backup-actions" }, button("Cancel", () => dialog.close()), restore),
+  );
+  draw();
+  dialog.onclose = () => dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}

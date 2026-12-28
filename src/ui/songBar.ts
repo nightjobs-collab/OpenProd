@@ -6,6 +6,7 @@ import { elapsed, formatSize, freeSpace } from "../io/save-health.ts";
 import { app } from "./app.ts";
 import { button, h, icon } from "./dom.ts";
 import { exportProject, openFile } from "./files.ts";
+import { openBackupDialog, openRestoreBackup } from "./backup.ts";
 import { isBeat } from "./beat.ts";
 
 export function songBar() {
@@ -160,7 +161,10 @@ function songs(rename = false) {
     message, h("h3", null, "Open a song"), list, health,
     h("div", { class: "song-line" },
       action("Import project", async () => { dialog.close(); await openFile(); }),
-      action("Export project", exportProject)));
+      action("Export project", exportProject)),
+    h("div", { class: "song-line" },
+      action("Back up this device", () => { dialog.close(); openBackupDialog(); }),
+      action("Restore from backup", async () => { dialog.close(); await openRestoreBackup(); })));
   showSave();
   showVersions();
   showSpace();

@@ -111,7 +111,15 @@ Open **Songs** to see the backup health row. It shows when the song was last sav
 
 If a save fails, a blocking banner appears above the studio. It stays until a save works. Choose **Export project** to download your song and samples, or **Try again** to retry the save. Free some space or check browser storage if the save keeps failing.
 
-Use **Songs > Export project** for a portable `.openprod` file and **Import project** (Ctrl+O) to bring it into another browser. Exports include local sample data and the patch parameters used by tracks. Factory sounds use their identifiers and require a compatible OpenProd version. Older files without embedded samples need their original sample cache. Large files need enough memory to encode and decode their audio. The DJ collection, MIDI hardware and unused presets stay on the original device. Live code in an imported project stays off until you open **Code**, read it and press **Run**. Plugins in an imported project stay off until you trust their exact address.
+Use **Songs > Export project** for a portable `.openprod` file and **Import project** (Ctrl+O) to bring one song into another browser. Exports include local sample data and the patch parameters used by tracks. Factory sounds use their identifiers and require a compatible OpenProd version. Older files without embedded samples need their original sample cache. Large files need enough memory to encode and decode their audio. The DJ collection, MIDI mappings, workspaces and unused presets stay on the original device in a single-project export. Live code in an imported project stays off until you open **Code**, read it and press **Run**. Plugins in an imported project stay off until you trust their exact address. For all local work and settings, use a [device backup](#device-backup-and-restore).
+
+### Device backup and restore
+
+Open the folder menu or **Songs** and choose **Back up this device**. The backup carries all songs and earlier versions, the DJ library with its analysis, cues and playlists, saved patches, generated genres, MIDI mappings, workspaces, themes and other local settings. Choose whether to include DJ audio, recordings and local samples. Without audio, the backup keeps metadata and cues but the audio stays on the device. Waveform caches are rebuilt when a track loads again. Plugin trust and code approvals stay on the device and must be given again.
+
+Choose **Restore from backup** and pick an `.openprod-backup` file. A preview lists what will be added or replaced: songs, earlier versions, DJ tracks, playlists, generated samples, audio files and settings. If a song on this device is newer than the copy in the backup, it stays unchanged unless you tick the choice to replace newer songs. Items on this device that are not in the backup stay. If the backup has no audio, existing audio is untouched and the preview says that songs or DJ tracks may need their original files. After the restore the page reloads. Press **Start the studio** to open the restored song.
+
+Use **Export project** when you want to share or move only one song. Keep the single-project export for sending music to another person.
 
 
 ### Earlier versions and recovery
