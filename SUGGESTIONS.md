@@ -1,0 +1,147 @@
+# Suggestions for OpenProd
+
+Review date: 2026-12-28. These suggestions come from the current code and docs. No app code was changed.
+
+OpenProd already does many hard things well: projects stay on the device, imports are checked, shared songs validate edits, plugins need trust, and songs keep earlier versions. The items below focus on the remaining gaps that can lose work, run untrusted code, or leave users without a clear next step.
+
+## Priority order
+
+| Priority | Suggestion | Main benefit | Effort |
+| --- | --- | --- | --- |
+| 1 | Hold live code from imported projects | Stop untrusted code from running on open | Small |
+| 2 | Trust plugins by exact source, not whole site | Reduce the reach of a trusted plugin | Medium |
+| 3 | Make save health visible and add recovery mode | Prevent quiet data loss | Medium |
+| 4 | Add a full device backup and restore | Protect the DJ library and settings too | Large |
+| 5 | Catch errors globally and add a report the user can copy | Turn silent failures into useful reports | Medium |
+| 6 | Watch audio state and device changes | Recover from sleep, interruptions and unplugged devices | Medium |
+| 7 | Fix offline caching and the offline fallback | Avoid broken scripts and stale files offline | Small |
+| 8 | Add limits, progress and cancel to large imports and exports | Avoid freezes and out-of-memory failures | Medium |
+| 9 | Use the existing recording peak data to warn about clipping | Catch bad takes before they enter the song | Small |
+| 10 | Verify people and add simple roles when working together | Reduce impersonation and unwanted edits | Medium |
+| 11 | Keep the screen awake during playback and recording | Stop the device from sleeping during a set or take | Small |
+| 12 | Add a recovery bin for deleted songs | Make a mistaken delete reversible | Small |
+| 13 | Tighten the network policy around plugins | Limit what a bad page or plugin can load | Large |
+
+## 1. Security and privacy
+
+### 1.1 Hold live code from every imported project
+
+**Current gap.** A shared song holds code from other people until the user reads it and presses Run in `src/ui/together.ts`. A project opened through **Open** does not. `openFile` calls `setProject`, which calls `compileAll`, which compiles every code track. Live code runs through `new Function`.
+
+**Suggestion.** Put every code track from an imported `.openprod` file on the same hold list that shared songs use. Show a clear banner on the track in the Code view. Add a **Run** action after the user reviews the code. Keep code in the song, so saving and exporting do not lose it.
+
+**Done when.** Opening a project file never runs its code before the user presses Run. The user can see which tracks wait and why.
+
+### 1.2 Trust plugins by exact source, not whole site
+
+**Current gap.** Plugin trust is stored per origin in `src/ui/plugins.ts`. If a user trusts `cdn.jsdelivr.net` for one example plugin, a project can load any JavaScript address on that origin without a new prompt. The prompt also does not show the full plugin address. **Stop trusting** removes the current plugin and asks for a reload to clear what already ran.
+
+**Suggestion.** Ask for trust for the exact plugin address, or for the origin plus a pinned version or content hash. Show the full address in the prompt and in the device panel. Ask again when the path changes. When trust is removed, unload the running plugin and mark every track that used it, without a reload.
+
+**Done when.** Trust for one plugin does not grant trust to other files on the same host. Revoking trust stops the code at once.
+
+### 1.3 Add a baseline content security policy to the web build
+
+**Current gap.** The desktop shell sends a content security policy. `index.html` has no policy, so the hosted web app runs without one. The desktop policy allows all `https:` sources for scripts and connections because plugins can come from any site.
+
+**Suggestion.** Add the safe parts of the policy to the web build, such as `object-src 'none'`, `base-uri 'none'`, `frame-src 'none'` and `form-action 'none'`. For the desktop shell, block requests to origins that are not on the trust list, while keeping the sample library host and localhost allowed. Keep live coding working. Document the remaining `unsafe-eval` need.
+
+**Done when.** The web build has a policy that blocks embedded objects, base changes, frames and form posts. A plugin from an untrusted origin cannot load in the desktop shell.
+
+## 2. Protect work and recover from failure
+
+### 2.1 Make save health visible and add recovery mode
+
+**Current gap.** Save failure appears as a small status label. Earlier versions fail without a message because `keepVersion` catches every error. The page-close save is best effort. A failed history write can make users think backups exist when they do not. Storage use appears only inside the Songs dialog.
+
+**Suggestion.** Check storage when the studio opens and show a persistent banner if saving or history is unavailable. When free space is low, warn before the next save fails. Make **Save failed** a blocking banner with **Export project** and **Try again** actions. Show a small backup health row in the Songs dialog for the last save, the last version and free space. If history fails, say so. Add a recovery entry on the first screen when the previous start did not finish cleanly: open the last good version, with plugins and code off.
+
+**Done when.** A user can always tell whether the current song and its history are on disk. A failed save gives a direct path to an export.
+
+### 2.2 Add a full device backup and restore
+
+**Current gap.** **Export project** carries a song and its samples. It does not carry the DJ library, its analysis and cues, playlists, saved patches, generated genres, MIDI mappings, workspaces, themes or earlier versions. Clearing site data deletes those.
+
+**Suggestion.** Add **Back up this device** and **Restore from backup**. Let the user choose whether to include DJ audio and recordings, because those files can be large. Restore into a preview that lists what will be replaced or added. Never overwrite newer songs without a choice. Keep the single-project export for sharing one song.
+
+**Done when.** A user can move all local work and settings to another browser and see exactly what the restore will change.
+
+### 2.3 Add limits, progress and cancel to large imports and exports
+
+**Current gap.** `unpack` validates the project shape, but the file size, asset count and decoded audio size have no stated limits. Project export builds one large JSON string and converts each sample to base64. Stems render one track at a time with no progress count or cancel action.
+
+**Suggestion.** Add clear limits for project file size, asset count and decoded sample memory. Check the limits before decoding. Show a progress bar with **Cancel** for import, project export and stem export. Keep the current song unchanged if the user cancels. Say what limit was hit and what to do next.
+
+**Done when.** A large or malformed file fails with a useful message instead of freezing the tab. The user can stop a long export.
+
+### 2.4 Warn about clipped recordings and guard the tab while recording
+
+**Current gap.** Recording already collects peak values in `rec.peaks`, but it does not use them to warn about clipping. A closed tab during a take has no close warning.
+
+**Suggestion.** Count samples at or near full scale in each take. After recording, show a short warning with the affected time range and the clip marker. Ask before closing or reloading while a take is recording or while a save has failed. Do not show the prompt in normal use.
+
+**Done when.** A clipped take is visible without listening to the whole file. A recording cannot be lost to an accidental close without a warning.
+
+### 2.5 Add a recovery bin for deleted songs
+
+**Current gap.** Deleting a song removes it and all earlier versions at once. Undo does not cover this action.
+
+**Suggestion.** Move deleted songs and their versions to **Recently deleted** for 30 days, with a size limit. Offer **Restore** and **Delete forever**. Say when the bin is emptied automatically.
+
+**Done when.** A mistaken delete can be reversed from the Songs dialog.
+
+## 3. Make failures clear and recoverable
+
+### 3.1 Catch errors globally and add a copyable report
+
+**Current gap.** One toast element shows messages, and a new message replaces the old one. Error toasts hide after six seconds. The toast has no live region, so screen readers may not announce it. There are no global handlers for uncaught errors or rejected promises.
+
+**Suggestion.** Add a small error log that keeps the last errors with time, view, browser name, app version and audio state. Give it **Copy report** and **Clear**. Do not include song content, lyrics, recordings or file paths by default. Add `role="status"` for normal messages and `role="alert"` for errors, or one polite live region. Keep errors until dismissed. Add global handlers for `error` and `unhandledrejection` that write to the same log and show a short message.
+
+**Done when.** An unexpected failure does not vanish. A user can copy a report that helps diagnose it without sharing private work.
+
+### 3.2 Watch audio state and device changes
+
+**Current gap.** Output refresh listens for device changes, but the app does not listen for `AudioContext` state changes across the studio. Sleep, an operating system interruption, a headphone unplug or a sample rate change can stop audio without a clear message.
+
+**Suggestion.** Listen for `statechange` on the audio context and `visibilitychange` on the page. Show an **Audio stopped** banner with **Resume** when the context is suspended or interrupted. Recheck outputs and inputs after a device change. If the sample rate changes, say that a reload is needed. Test this on iOS Safari and with a Bluetooth device.
+
+**Done when.** A user can see that audio stopped and can try to resume it in one click. The app says when a reload is the only fix.
+
+### 3.3 Fix offline caching and the offline fallback
+
+**Current gap.** `public/sw.js` caches every same-origin response, including errors. It never removes old caches. When any request fails, it returns the cached home page, even for a script or style request. That can make a missing module load as HTML and fail with a confusing error.
+
+**Suggestion.** Cache only successful responses. Use a versioned cache and delete old versions when the new worker starts. Return the home page only for page navigation. Let other offline misses fail normally. Add an **Update ready** notice that reloads with the new version. Add a short offline notice.
+
+**Done when.** Offline mode loads the cached app or shows a clear offline page, and a missing asset still fails as an asset.
+
+## 4. Smoother everyday use
+
+### 4.1 Verify people and add simple roles when working together
+
+**Current gap.** Anyone with an invite link can join and edit every part of the song. The host sees a name typed by the guest. There is no short code to compare, no join approval, no read-only role and no remove control.
+
+**Suggestion.** Show a short safety code on both computers, made from the connection fingerprints, so users can compare it by voice or another channel. Let the host approve each join and remove a person. Add **Can edit** and **Can view** roles. Tell the guest when the host ends the session and keep the local copy.
+
+**Done when.** A host can check who joined, limit what they can do and remove them. Both users can confirm the same connection code.
+
+### 4.2 Keep the screen awake during playback and recording
+
+**Current gap.** The app does not request a screen wake lock. A phone or tablet can sleep during a DJ set, a recording or a long listen.
+
+**Suggestion.** Request a wake lock while playing or recording, where the browser supports it. Release it on stop. Request it again when the page becomes visible. If it is denied, show nothing unless the user asks.
+
+**Done when.** The screen stays on while the transport runs and normal sleep returns after stop.
+
+### 4.3 Make error messages name the next step
+
+**Current gap.** Many messages say what failed but not what to do, such as **Could not decode that file** and **The connection did not work**. The new error log will help, but the first message still needs to be useful.
+
+**Suggestion.** Use one pattern for user-facing errors: what failed, the likely cause, and one action. Link to the matching troubleshooting section when one exists. Keep the technical detail in the error log, not in the first line.
+
+**Done when.** A new user can act on an error without opening the guide or reading the console.
+
+## Suggested first change
+
+Start with 1.1 and 1.2. Both are small changes with a direct security benefit, and both fit the trust rules already stated in `docs/plugins.md` and `docs/together.md`. Then do 2.1 and 3.1 so users can see and report failures before larger backup and policy work begins.
