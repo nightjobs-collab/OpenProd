@@ -9,6 +9,7 @@ The ideas come from Tidal Cycles and Strudel. The code here is written from scra
 ## Basics
 
 - Add a code track from the Session view or the Code tab.
+- Code in a project you import, or receive from someone else, stays off until you open the **Code** view, read it and press **Run**. The message under the editor says that it waits.
 - Type a pattern and press **Ctrl+Enter** (Cmd+Enter on a Mac) or **Run**. The new pattern starts at the next cycle, so you can change things while it plays.
 - If the code has an error, the old pattern keeps playing and the error shows under the editor.
 - **One cycle is one bar** (four beats at the project tempo).

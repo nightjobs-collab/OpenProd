@@ -19,6 +19,7 @@ A.stop();
 | `project()` | The live project object. Change it, then call `changed()` |
 | `changed()` | Rebuild audio after you edit the project object |
 | `load(projectOrJson)` | Replace the project |
+| `importProject(fileText)` | Import a `.openprod` file's text. Its live code waits until Run |
 | `save()` | The project as a JSON string |
 | `view(name)` | `"session"`, `"arrange"`, `"code"`, `"mix"`, `"dj"` or `"master"` |
 | `play(fromBeat?)`, `stop()` | Transport |

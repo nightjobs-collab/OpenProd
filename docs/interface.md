@@ -107,7 +107,7 @@ Choose **Songs** to open a project on this device. Click its title to rename it.
 
 **Edited** means changes are waiting to be stored. **Autosaved** means the current version is stored locally. **Save** (Ctrl+S) writes it immediately and shows **Saved**. Later edits update the same song. If you see **Save failed**, export a file before you leave. Local storage depends on browser, profile, site address and available space. There is no cloud sync.
 
-Use **Songs > Export project** for a portable `.openprod` file and **Import project** (Ctrl+O) to bring it into another browser. Exports include local sample data and the patch parameters used by tracks. Factory sounds use their identifiers and require a compatible OpenProd version. Older files without embedded samples need their original sample cache. Large files need enough memory to encode and decode their audio. The DJ collection, MIDI hardware and unused presets stay on the original device.
+Use **Songs > Export project** for a portable `.openprod` file and **Import project** (Ctrl+O) to bring it into another browser. Exports include local sample data and the patch parameters used by tracks. Factory sounds use their identifiers and require a compatible OpenProd version. Older files without embedded samples need their original sample cache. Large files need enough memory to encode and decode their audio. The DJ collection, MIDI hardware and unused presets stay on the original device. Live code in an imported project stays off until you open **Code**, read it and press **Run**. Plugins in an imported project stay off until you trust their exact address.
 
 
 ### Earlier versions

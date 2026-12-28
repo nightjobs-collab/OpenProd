@@ -9,13 +9,15 @@ VST, AU, AAX and CLAP plugins are programs for your operating system. No browser
 1. Select a track.
 2. Open its device panel and choose **Plugin...**, or search for **Add a plugin** (Ctrl+K).
 3. Pick one from the list, or paste the address of its `index.js`.
-4. Confirm that you trust the site it comes from.
+4. Confirm that you trust that exact plugin address.
 
 An effect goes to the end of the chain of the track. An instrument opens on a new track. The plugin's own controls show in the device panel. Its settings are saved in the song and used in every export.
 
 ## Trust
 
-A plugin is a program from another website. It can read and change everything OpenProd keeps in your browser. OpenProd asks once for each site and loads nothing before you say yes. A song you open cannot load a plugin on its own. **Sites you trust** at the bottom of the plugin window takes the permission back.
+A plugin is a program from another website. It can read and change everything OpenProd keeps in your browser. OpenProd asks once for each exact plugin address and loads nothing before you say yes. A different file on the same site needs its own yes. A version in the address, such as `@0.2.54`, is part of that address. A song you open cannot load a plugin on its own.
+
+**Plugins you trust** at the bottom of the plugin window lists each address. **Stop trusting** removes permission for that address and turns the plugin off. Reload the page to clear code that already ran. Trust saved by older versions was kept per site, so it is not carried over. OpenProd asks again for each plugin address.
 
 ## Good to know
 

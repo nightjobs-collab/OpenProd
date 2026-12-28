@@ -37,7 +37,7 @@ const desk: Desk = {
   get: () => app.project,
   put(ops: Op[]) { if (!ops.length) return; app.absorb(ops); redraw(); void fetchMissing(); },
   open(p: Project) {
-    for (const t of p.tracks) if (t.code !== undefined) app.holdCode(t.code);
+    app.holdProjectCode(p);
     app.setProject(p);
     app.share(true);
     opened = app.opened;

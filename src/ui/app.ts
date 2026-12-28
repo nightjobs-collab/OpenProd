@@ -3,7 +3,8 @@ import { renders, scoreInfo } from "../io/render-info.ts";
 import { Engine } from "../core/engine.ts";
 import { Drums, Sampler } from "../core/instruments.ts";
 import { clipsOf, demoProject, findClip, type Clip, type Project, type Track } from "../core/project.ts";
-import { compile } from "../pattern/live.ts";
+import { CodeGate } from "../pattern/gate.ts";
+import { isPluginTrusted } from "../io/plugin-trust.ts";
 import { Midi } from "../io/midi.ts";
 import { Outputs } from "../io/output.ts";
 import { library } from "../dj/library.ts";
@@ -11,7 +12,7 @@ import { loadSample } from "../sounds/library.ts";
 import { ClipCache } from "../core/clip-cache.ts";
 import { barStart, timeMap } from "../core/time.ts";
 import { PluginHost } from "../core/plugins.ts";
-import { attachPlugins, keepPlugins, prunePlugins, trusted } from "./plugins.ts";
+import { attachPlugins, keepPlugins, prunePlugins } from "./plugins.ts";
 import { apply, type Op } from "../core/together.ts";
 import { keepVersion } from "../io/history.ts";
 
@@ -20,7 +21,6 @@ export type View = "session" | "arrange" | "code" | "dj" | "master" | "mix" | "s
 
 // Note edits can be undone in place without stopping a running loop.
 type Change = { at: number } & ({ song: string } | { id: string; notes: Clip["notes"] });
-const UNREAD = "openprod-unread-code";
 
 class App {
   ctx!: AudioContext;
@@ -149,13 +149,11 @@ class App {
     this.changed({ rebuild: all || undefined, mix: true, audio, render: false });
   }
 
-  // Code from someone else is a program. It waits until you have read it and pressed Run.
-  private unread = new Set<string>((() => { try { return JSON.parse(localStorage.getItem(UNREAD) ?? "[]"); } catch { return []; } })());
-  isHeld(code: string) { return this.unread.has(code); }
-  holdCode(code: string, hold = true) {
-    if (hold) this.unread.add(code); else this.unread.delete(code);
-    try { localStorage.setItem(UNREAD, JSON.stringify([...this.unread].slice(-200))); } catch { /* storage is full; it still waits until the page closes */ }
-  }
+  // Code from someone else, or from an imported file, is a program. It waits until you have read it and pressed Run.
+  private codeGate = new CodeGate();
+  isHeld(code: string) { return this.codeGate.isHeld(code); }
+  holdCode(code: string, hold = true) { this.codeGate.hold(code, hold); }
+  holdProjectCode(p: Project) { this.codeGate.holdProject(p); }
 
   // Call after any change to the project.
   changed(opts: { rebuild?: Track | true; mix?: boolean; render?: boolean; audio?: boolean } = {}) {
@@ -263,8 +261,8 @@ class App {
   // ---------- live code ----------
   compile(track: Track) {
     if (track.code === undefined) return;
-    if (this.isHeld(track.code)) { this.engine.patterns.delete(track.id); this.codeErrors.set(track.id, "Someone else wrote this code. Read it, then run it if you trust it."); return; }
-    const r = compile(track.code);
+    const r = this.codeGate.compile(track.code);
+    if ("held" in r) { this.engine.patterns.delete(track.id); this.codeErrors.set(track.id, r.error); return; }
     if (r.error) this.codeErrors.set(track.id, r.error);
     else if (r.pattern) { this.codeErrors.delete(track.id); this.engine.patterns.set(track.id, r.pattern); }
   }
@@ -346,7 +344,7 @@ class App {
     await off.audioWorklet.addModule("./fx-processor.js");
     const eng = new Engine(off);
     await keepPlugins();
-    const plugins = eng.plugins = new PluginHost(off, trusted);
+    const plugins = eng.plugins = new PluginHost(off, isPluginTrusted);
     const snapshot: Project = JSON.parse(JSON.stringify(this.project));
     await this.clips.prepare(snapshot);
     eng.clipBuffer = (part, base, time, key) => this.clips.get(part, base, time, key);

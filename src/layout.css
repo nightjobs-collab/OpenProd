@@ -206,7 +206,7 @@ main.closed { grid-template-rows: minmax(0, 1fr) auto; }
 .comp-name { position: absolute; z-index: 1; left: 4px; top: 3px; display: flex; gap: 2px; align-items: center; } .comp-name > button:first-child { border: 0; border-radius: 5px; padding: 1px 7px; background: var(--bg3); color: var(--text); font: 600 calc(var(--fs) - 2px) var(--font); cursor: pointer; } .comp-row.on .comp-name > button:first-child { background: var(--accent); color: var(--bg0); } .comp-name .btn { min-height: 20px; padding: 0 3px; }
 .wave-main.mode-warp { cursor: crosshair; } .wave-main.mode-notes { cursor: ns-resize; }
 /* Plugins */
-.plugin-ask { max-width: 320px; } .plugin-ask p { margin: 0; } .plugin-gui { max-width: 100%; overflow: auto; } .plug-list { display: grid; gap: 2px; } .plugin-dialog p[role="alert"]:empty { display: none; } .plugin-dialog input[type="url"] { flex: 1; min-width: 0; }
+.plugin-ask { max-width: 320px; } .plugin-ask p { margin: 0; } .plugin-gui { max-width: 100%; overflow: auto; } .plug-list { display: grid; gap: 2px; } .plugin-dialog p[role="alert"]:empty { display: none; } .plugin-dialog input[type="url"] { flex: 1; min-width: 0; } .plugin-url { display: block; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
 .song-item { display: flex; gap: 4px; align-items: center; } .song-item > .btn:first-child { flex: 1; min-width: 0; }
 /* Work together */
 .who { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 5px; border-radius: 50%; background: hsl(var(--hue) 75% 68%); color: #10161a; font: 700 10px/1 var(--font); vertical-align: middle; }
