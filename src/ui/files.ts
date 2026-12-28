@@ -1,4 +1,7 @@
-import { portable, unpack } from "../io/portable.ts";
+import {
+  abortable, cancelledError, checkProjectFileSize, isCancelled, portable, throwIfCancelled, unpack,
+  type ProgressInfo,
+} from "../io/portable.ts";
 import { inheritRender } from "../io/render-info.ts";
 import { SONGS } from "../songs/index.ts";
 import { finishSong, startGuide } from "./guide.ts";
@@ -22,26 +25,71 @@ import { Bridge } from "../io/bridge.ts";
 import { played } from "../core/midi-fx.ts";
 import { ceilBar } from "../core/time.ts";
 import { limit } from "../master/limiter.ts";
+import { progressDialog, type ProgressHandle } from "./progress.ts";
 
 export const bridge = new Bridge();
 const chans = (b: AudioBuffer) => [b.getChannelData(0), b.numberOfChannels > 1 ? b.getChannelData(1) : b.getChannelData(0)];
 const safe = (s: string) => s.replace(/[^\w\- ]+/g, "").trim() || "openprod";
+const nextTick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+export const EXPORT_CANCELLED = "Export cancelled. Nothing was downloaded.";
+export const IMPORT_CANCELLED = "Import cancelled. Your current song is unchanged.";
 
-async function renderStems(): Promise<Stem[]> {
+async function renderStems(opts: { signal?: AbortSignal; onProgress?: (info: ProgressInfo) => void } = {}): Promise<Stem[]> {
+  const { signal, onProgress } = opts;
+  const tracks = app.project.tracks.filter((t) => t.instrument.type !== "midi");
+  const total = tracks.length;
+  throwIfCancelled(signal);
+  if (!total) {
+    onProgress?.({ done: 1, total: 1, label: "No audio tracks to render" });
+    return [];
+  }
   const stems: Stem[] = [];
-  for (const t of app.project.tracks) {
-    if (t.instrument.type === "midi") continue;
-    toast(`Rendering ${t.name}...`);
-    const b = await app.render_offline({ only: new Set([t.id]) });
-    stems.push({ trackId: t.id, wav: encodeWav(chans(b), b.sampleRate, 24), seconds: b.duration, sampleRate: b.sampleRate });
+  for (let i = 0; i < total; i++) {
+    throwIfCancelled(signal);
+    const t = tracks[i];
+    onProgress?.({ done: i, total, label: `Rendering track ${i + 1} of ${total}: ${t.name}` });
+    const b = await abortable(app.render_offline({ only: new Set([t.id]) }), signal);
+    throwIfCancelled(signal);
+    const wav = encodeWav(chans(b), b.sampleRate, 24);
+    throwIfCancelled(signal);
+    stems.push({ trackId: t.id, wav, seconds: b.duration, sampleRate: b.sampleRate });
+    onProgress?.({ done: i + 1, total, label: `Rendered track ${i + 1} of ${total}: ${t.name}` });
   }
   return stems;
+}
+
+async function exportWithProgress<T>(title: string, detail: string, run: (signal: AbortSignal, update: ProgressHandle["update"]) => Promise<T>): Promise<T | null> {
+  const ui = progressDialog(title, detail);
+  try {
+    const result = await run(ui.signal, ui.update);
+    if (ui.signal.aborted) throw cancelledError();
+    ui.close();
+    return result;
+  } catch (e) {
+    ui.close();
+    if (isCancelled(e)) return null;
+    throw e;
+  }
 }
 
 export async function openFile() {
   const [f] = await pickFile(".json,.openprod,.dawproject,.mid,.midi");
   if (!f) return;
-  const buf = new Uint8Array(await f.arrayBuffer());
+  if (/\.(openprod|json)$/i.test(f.name)) {
+    try {
+      checkProjectFileSize(f.size, undefined, "import");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "error");
+      return;
+    }
+  }
+  let buf: Uint8Array;
+  try {
+    buf = new Uint8Array(await f.arrayBuffer());
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), "error");
+    return;
+  }
   try {
     if (/\.dawproject$/i.test(f.name)) {
       const { project, skipped } = await importDawproject(buf, demoProject());
@@ -64,12 +112,24 @@ export async function openFile() {
       app.changed({ rebuild: true });
       toast(`Added ${smf.tracks.length} track${smf.tracks.length === 1 ? "" : "s"} from ${f.name}`);
     } else {
-      const p = await unpack(new TextDecoder().decode(buf), app.ctx);
-      app.holdProjectCode(p);
-      app.setProject(p);
+      const ui = progressDialog("Import project", "Checking project file...");
+      try {
+        const p = await unpack(new TextDecoder().decode(buf), app.ctx, {
+          signal: ui.signal,
+          onProgress: (info) => ui.update(info.done, info.total, info.label),
+        });
+        ui.close();
+        if (ui.signal.aborted) throw cancelledError();
+        app.holdProjectCode(p);
+        app.setProject(p);
+      } catch (e) {
+        ui.close();
+        throw e;
+      }
     }
   } catch (e) {
-    toast(e instanceof Error ? e.message : String(e), "error");
+    if (isCancelled(e)) toast(IMPORT_CANCELLED);
+    else toast(e instanceof Error ? e.message : String(e), "error");
   }
 }
 
@@ -77,9 +137,13 @@ export function saveFile() {
   app.save(true);
 }
 
-export async function exportProject() {
+export async function exportProject(): Promise<boolean> {
   const name = safe(app.project.name);
-  download(`${name}.openprod`, await portable(app.project), "application/json");
+  const data = await exportWithProgress("Export project", "Checking samples...", (signal, update) =>
+    portable(app.project, { signal, onProgress: (info) => update(info.done, info.total, info.label) }));
+  if (data === null) return false;
+  download(`${name}.openprod`, data, "application/json");
+  return true;
 }
 
 export function fileMenu(): HTMLElement {
@@ -97,7 +161,7 @@ export function fileMenu(): HTMLElement {
     ]),
     item("Save", saveFile, "Ctrl+S"),
     item("Earlier versions", openHistory, "go back"),
-    item("Export project", exportProject, ".openprod with samples"),
+    item("Export project", async () => { if (!(await exportProject())) toast(EXPORT_CANCELLED); }, ".openprod with samples"),
     h("div", { class: "glabel" }, "Device backup"),
     item("Back up this device", openBackupDialog, "songs, DJ library, settings"),
     item("Restore from backup", openRestoreBackup, ".openprod-backup with preview"),
@@ -120,13 +184,32 @@ export function fileMenu(): HTMLElement {
       if (t) toast(`In the DJ library: ${t.bpm.toFixed(1)} BPM, ${t.key} ${t.keyName}`);
     }, "render, analyse, ready to mix"),
     item("Stems (zip of WAVs)", async () => {
-      const stems = await renderStems();
-      const files: Record<string, Uint8Array> = {};
-      for (const s of stems) files[`${safe(p.tracks.find((t) => t.id === s.trackId)!.name)}.wav`] = s.wav;
-      download(`${safe(p.name)}-stems.zip`, zip(files), "application/zip");
+      const bytes = await exportWithProgress("Export stems", "Preparing tracks...", async (signal, update) => {
+        const stems = await renderStems({ signal, onProgress: (info) => update(info.done, info.total, info.label) });
+        throwIfCancelled(signal);
+        const files: Record<string, Uint8Array> = {};
+        for (const s of stems) files[`${safe(p.tracks.find((t) => t.id === s.trackId)!.name)}.wav`] = s.wav;
+        update(1, 1, "Packing zip...");
+        await nextTick();
+        throwIfCancelled(signal);
+        return zip(files);
+      });
+      if (bytes === null) { toast(EXPORT_CANCELLED); return; }
+      download(`${safe(p.name)}-stems.zip`, bytes, "application/zip");
     }, "for Ableton, FL, Logic, Pro Tools"),
     item("DAWproject", () => download(`${safe(p.name)}.dawproject`, exportDawproject(p), "application/zip"), "Bitwig, Studio One, Cubase"),
-    item("DAWproject with audio", async () => download(`${safe(p.name)}.dawproject`, exportDawproject(p, await renderStems()), "application/zip"), "notes plus rendered stems"),
+    item("DAWproject with audio", async () => {
+      const bytes = await exportWithProgress("Export DAWproject with audio", "Preparing tracks...", async (signal, update) => {
+        const stems = await renderStems({ signal, onProgress: (info) => update(info.done, info.total, info.label) });
+        throwIfCancelled(signal);
+        update(1, 1, "Packing project...");
+        await nextTick();
+        throwIfCancelled(signal);
+        return exportDawproject(p, stems);
+      });
+      if (bytes === null) { toast(EXPORT_CANCELLED); return; }
+      download(`${safe(p.name)}.dawproject`, bytes, "application/zip");
+    }, "notes plus rendered stems"),
     item("MIDI file", () => {
       const tracks = p.tracks.map((t) => {
         const notes = t.lane.flatMap((pl) => {

@@ -70,3 +70,11 @@
 .backup-actions { justify-content:flex-end; margin-top:12px; }
 .backup-dialog [role=status] { min-height:1.4em; margin:6px 0; overflow-wrap:anywhere; }
 .backup-dialog [role=status].bad { color:var(--bad); }
+.progress-dialog { width:min(440px,96vw); }
+.progress-line { display:flex; align-items:center; justify-content:space-between; margin:4px 0 6px; }
+.progress-bar { display:block; width:100%; height:12px; appearance:none; border:1px solid var(--line2); border-radius:999px; background:var(--bg0); overflow:hidden; }
+.progress-bar::-webkit-progress-bar { background:var(--bg0); }
+.progress-bar::-webkit-progress-value { background:var(--accent); }
+.progress-bar::-moz-progress-bar { background:var(--accent); }
+.progress-detail { min-height:1.4em; margin:8px 0 12px; color:var(--muted); overflow-wrap:anywhere; }
+.progress-actions { justify-content:flex-end; margin-bottom:0; }

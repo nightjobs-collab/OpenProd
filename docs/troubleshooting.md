@@ -67,6 +67,15 @@ OPENPROD_CHROME="/path/to/chrome" npx openprod render night-drive
 - Open **Songs** to check the backup health row for the last save, the last earlier version and free space.
 - If earlier versions are unavailable, the studio says so. Export to keep a copy, or use **Back up this device** when saving works again.
 
+## A project or stem export is too large or was cancelled
+
+OpenProd limits an `.openprod` project file to 128 MB, its sample list to 64 samples, and decoded sample memory to 256 MB. The message names the limit that was hit.
+
+- Remove long recordings, unused layers or unused clips from the song.
+- Export stems separately and share them as audio files.
+- Close other heavy tabs and try again.
+- Choose **Cancel** in the progress dialog to stop an import or export. A cancelled import or export leaves the current song unchanged and downloads nothing.
+
 ## Recover after a bad close
 
 The first screen shows **Recover last version** when the previous session did not close cleanly. It opens the last earlier version with plugins and live code off. Press **Run** in Code to allow a code track, or turn a plugin on in its device panel.

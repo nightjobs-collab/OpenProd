@@ -2,10 +2,12 @@ import { saved } from "../io/songs.ts";
 import { freeSpace, formatSize } from "../io/save-health.ts";
 import { app } from "./app.ts";
 import { button, h, toast } from "./dom.ts";
-import { exportProject } from "./files.ts";
+import { EXPORT_CANCELLED, exportProject } from "./files.ts";
 
 function sendExport() {
-  void exportProject().catch((e) => toast(e instanceof Error ? e.message : "Could not export the project.", "error"));
+  void exportProject().then((ok) => {
+    if (!ok) toast(EXPORT_CANCELLED);
+  }, (e) => toast(e instanceof Error ? e.message : "Could not export the project.", "error"));
 }
 
 // A row above the studio when saving, history or free space needs attention. The save-failed row stays until a save works.
