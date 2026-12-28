@@ -14,7 +14,8 @@ import { barStart, timeMap } from "../core/time.ts";
 import { PluginHost } from "../core/plugins.ts";
 import { attachPlugins, keepPlugins, prunePlugins } from "./plugins.ts";
 import { apply, type Op } from "../core/together.ts";
-import { keepVersion } from "../io/history.ts";
+import { checkHistory, historyHealth, keepVersion } from "../io/history.ts";
+import { freeSpace, markSessionClean } from "../io/save-health.ts";
 
 export type View = "session" | "arrange" | "code" | "dj" | "master" | "mix" | "sound";
 
@@ -48,13 +49,41 @@ class App {
   songId?: string;
   opened = 0; // counts songs opened, so the timeline knows when to zoom to fit
   status = "Unsaved";
+  lastSaveAt: number | null = null;
+  historyOk = true;
+  historyError = "";
+  storageChecked = false;
+  usage: number | null = null;
+  quota: number | null = null;
+  recoveryMode = false; // opened from a start that did not finish cleanly
+  pluginsEnabled = true;
   private mark(status: string) {
+    const wasBad = this.status === "Save failed";
     this.status = status;
     document.querySelectorAll<HTMLElement>(".save-state").forEach(el => {
       el.classList.toggle("bad", status === "Save failed");
       el.textContent = status;
       el.title = status === "Save failed" ? saveError : status;
     });
+    if (wasBad !== (status === "Save failed")) this.render();
+  }
+
+  pluginAllowed(url: string) { return this.pluginsEnabled && isPluginTrusted(url); }
+
+  // Checks history and free space for the save-health banner. `probe` opens history again at startup.
+  async refreshStorageHealth(probe = false) {
+    const signal = () => `${!this.historyOk}|${freeSpace(this.usage ?? 0, this.quota ?? 0).low}`;
+    const before = signal();
+    if (probe) await checkHistory();
+    const h = historyHealth();
+    this.historyOk = h.ok;
+    this.historyError = h.error;
+    try {
+      const est = await navigator.storage?.estimate?.();
+      if (est) { this.usage = est.usage ?? 0; this.quota = est.quota ?? 0; }
+    } catch { /* keep the values we have */ }
+    this.storageChecked = true;
+    if (signal() !== before) this.render();
   }
 
   rememberView() {
@@ -69,7 +98,9 @@ class App {
     if (["session", "arrange", "code", "mix", "dj", "master", "sound"].includes(view)) this.view = view;
   }
 
-  async boot() {
+  async boot(opts: { recovery?: boolean } = {}) {
+    this.recoveryMode = !!opts.recovery;
+    if (this.recoveryMode) this.pluginsEnabled = false;
     this.ctx = new AudioContext({ latencyHint: "interactive" });
     await Promise.all(["./deck-processor.js", "./fx-processor.js", "./recorder-processor.js"].map((m) => this.ctx.audioWorklet.addModule(m)));
     this.engine = new Engine(this.ctx);
@@ -84,17 +115,22 @@ class App {
       if (last) {
         this.project = last.project;
         this.songId = last.id;
+        this.lastSaveAt = last.updated;
         this.mark(last.manual ? "Saved" : "Autosaved");
       }
     } catch { this.mark("Save failed"); }
+    if (this.recoveryMode) this.holdProjectCode(this.project);
     window.addEventListener("pagehide", () => {
       if (this.status === "Edited") this.save();
-      if (!allSaved()) keepLast(this.project, this.songId);
+      let clean = this.status !== "Save failed";
+      if (!allSaved() && !keepLast(this.project, this.songId)) clean = false;
+      if (clean) markSessionClean();
     });
     attachPlugins();
     this.engine.load(this.project);
     this.selTrack = this.project.tracks[0]?.id ?? "";
     this.compileAll();
+    await this.refreshStorageHealth(true);
     await this.restoreSamples();
     this.engine.midiOut = (port, ch, pitch, vel, time, dur) => this.midi.noteOut(this.ctx, port, ch, pitch, vel, time, dur);
     this.engine.clockOut = (time) => this.midi.clockOut(this.ctx, time);
@@ -161,7 +197,7 @@ class App {
     else if (opts.rebuild) { this.engine.rebuildTrack(opts.rebuild); this.attachSamples(); }
     if (opts.mix) this.engine.applyMix();
     if (opts.audio) this.engine.resync();
-    this.mark("Edited");
+    if (this.status !== "Save failed") this.mark("Edited");
     clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => this.save(), 400);
     if (opts.render !== false) this.render();
@@ -188,12 +224,14 @@ class App {
     this.setProject(p, false);
   }
 
-  setProject(p: Project, resetUndo = true, id?: string) {
+  setProject(p: Project, resetUndo = true, id?: string, force = false) {
     if (resetUndo) {
       this.opened++;
       // Storage was full or shut the last time. Try once more in the background, and do not leave the song until it is safe.
-      if (this.status === "Save failed") { this.save(); throw new Error(saveError); }
-      if (this.status === "Edited" && !this.save()) throw new Error(saveError);
+      if (!force) {
+        if (this.status === "Save failed") { this.save(); throw new Error(saveError); }
+        if (this.status === "Edited" && !this.save()) throw new Error(saveError);
+      }
       this.songId = id;
       this.selClip = null;
       this.engine.loop = null;
@@ -217,10 +255,22 @@ class App {
       this.songId = writeSong(project, copyName ? undefined : this.songId, manual);
       if (copyName) this.project.name = copyName;
       this.rememberView();
-      void keepVersion(this.songId, project, manual);
-      const failed = this.status === "Save failed", n = ++this.saves;
+      const n = ++this.saves;
+      const historyWasOk = this.historyOk;
+      void keepVersion(this.songId, project, manual).then(() => {
+        const h = historyHealth();
+        this.historyOk = h.ok;
+        this.historyError = h.error;
+        if (historyWasOk !== this.historyOk) this.render();
+      });
+      const failed = this.status === "Save failed";
       if (!failed) this.mark(manual ? "Saved" : "Autosaved");
-      saved().then(() => { if (failed && n === this.saves && this.status === "Save failed") this.mark(manual ? "Saved" : "Autosaved"); }, () => this.mark("Save failed"));
+      saved().then(() => {
+        if (n !== this.saves) return;
+        this.lastSaveAt = Date.now();
+        this.mark(manual ? "Saved" : "Autosaved");
+        void this.refreshStorageHealth();
+      }, () => { if (n === this.saves) this.mark("Save failed"); });
       return true;
     } catch {
       this.mark("Save failed");
@@ -344,7 +394,7 @@ class App {
     await off.audioWorklet.addModule("./fx-processor.js");
     const eng = new Engine(off);
     await keepPlugins();
-    const plugins = eng.plugins = new PluginHost(off, isPluginTrusted);
+    const plugins = eng.plugins = new PluginHost(off, (url) => this.pluginAllowed(url));
     const snapshot: Project = JSON.parse(JSON.stringify(this.project));
     await this.clips.prepare(snapshot);
     eng.clipBuffer = (part, base, time, key) => this.clips.get(part, base, time, key);

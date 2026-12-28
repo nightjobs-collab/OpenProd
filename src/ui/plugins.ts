@@ -21,7 +21,7 @@ const EXAMPLES: (Known & { about: string })[] = [
 
 // Settings are read back from open plugins every few seconds, because plugins do not say when a knob moves.
 export function attachPlugins() {
-  app.engine.plugins = new PluginHost(app.ctx, isPluginTrusted);
+  app.engine.plugins = new PluginHost(app.ctx, (url) => app.pluginAllowed(url));
   app.engine.plugins.onReady = (s) => {
     app.engine.pluginReady();
     const name = s.wam?.descriptor?.name ?? s.wam?.name;
@@ -53,6 +53,12 @@ export function pluginPanel(t: Track, id: string, ref: PluginRef, instrument = f
 }
 
 function pluginBody(t: Track, id: string, ref: PluginRef, s?: Slot): HTMLElement {
+  if (!app.pluginsEnabled) {
+    return h("div", { class: "stack plugin-ask" },
+      h("strong", null, `${ref.name} is off in recovery mode`),
+      h("p", { class: "muted sm" }, "Plugins stay off while you work on a recovered version. Turn them on only if you trust this plugin."),
+      button("Turn plugins on", () => { app.pluginsEnabled = true; app.changed({ rebuild: true }); app.render(); }, { class: "sm" }));
+  }
   if (!isPluginTrusted(ref.url)) {
     const source = pluginSource(ref.url);
     return h("div", { class: "stack plugin-ask" },

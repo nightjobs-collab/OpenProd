@@ -102,7 +102,7 @@ export const allSaved = () => !unsaved.size;
 
 // The last chance when the page closes: IndexedDB may not finish, localStorage does.
 export function keepLast(project: Project, id = uid("song")) {
-  try { localStorage.setItem(LAST, JSON.stringify(row(id, project, false, Date.now()))); } catch { /* too big for it. The normal save is still under way */ }
+  try { localStorage.setItem(LAST, JSON.stringify(row(id, project, false, Date.now()))); return true; } catch { /* too big for it. The normal save is still under way */ return false; }
 }
 
 export async function deleteSong(id: string) {

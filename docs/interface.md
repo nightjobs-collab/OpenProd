@@ -105,14 +105,20 @@ Press **B**. It lists synth presets, drum kits, instruments (ours and the Versil
 
 Choose **Songs** to open a project on this device. Click its title to rename it. **Duplicate** keeps the original open. **Save as** opens the copy under the name you enter. **New** saves your current song first. The library reads the project saved by older versions and retains the old copy.
 
-**Edited** means changes are waiting to be stored. **Autosaved** means the current version is stored locally. **Save** (Ctrl+S) writes it immediately and shows **Saved**. Later edits update the same song. If you see **Save failed**, export a file before you leave. Local storage depends on browser, profile, site address and available space. There is no cloud sync.
+**Edited** means changes are waiting to be stored. **Autosaved** means the current version is stored locally. **Save** (Ctrl+S) writes it immediately and shows **Saved**. Later edits update the same song. Local storage depends on browser, profile, site address and available space. There is no cloud sync.
+
+Open **Songs** to see the backup health row. It shows when the song was last saved, when its last earlier version was kept, and how much free space remains. If history cannot be written, the row says so, and a banner stays above the studio. Low free space also shows a warning before the next save fails.
+
+If a save fails, a blocking banner appears above the studio. It stays until a save works. Choose **Export project** to download your song and samples, or **Try again** to retry the save. Free some space or check browser storage if the save keeps failing.
 
 Use **Songs > Export project** for a portable `.openprod` file and **Import project** (Ctrl+O) to bring it into another browser. Exports include local sample data and the patch parameters used by tracks. Factory sounds use their identifiers and require a compatible OpenProd version. Older files without embedded samples need their original sample cache. Large files need enough memory to encode and decode their audio. The DJ collection, MIDI hardware and unused presets stay on the original device. Live code in an imported project stays off until you open **Code**, read it and press **Run**. Plugins in an imported project stay off until you trust their exact address.
 
 
-### Earlier versions
+### Earlier versions and recovery
 
-Open the folder menu and choose **Earlier versions**. OpenProd keeps copies of a song while you work, and every time you press Save. Open one to go back to it. Undo returns to where you were.
+Open the folder menu and choose **Earlier versions**. OpenProd keeps copies of a song while you work, and every time you press Save. Open one to go back to it. Undo returns to where you were. If history cannot be read or written, the dialog and the backup health row say so.
+
+If a session does not close cleanly, the first screen offers **Recover last version** on the next start. It opens the last kept version with plugins and live code off. You can turn a plugin on or press **Run** for live code when you choose. A normal close and reload clears this recovery offer.
 
 ### Record motion
 

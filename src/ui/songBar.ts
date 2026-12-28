@@ -1,7 +1,8 @@
 import { generator } from "./generator.ts";
 import { demoProject, type Project } from "../core/project.ts";
 import { deleteSong, openBook, readBook, saveError, writeSong } from "../io/songs.ts";
-import { forget } from "../io/history.ts";
+import { forget, versions, type Version } from "../io/history.ts";
+import { elapsed, formatSize, freeSpace } from "../io/save-health.ts";
 import { app } from "./app.ts";
 import { button, h, icon } from "./dom.ts";
 import { exportProject, openFile } from "./files.ts";
@@ -16,13 +17,68 @@ export function songBar() {
     button("Save", () => app.save(true), { title: "Save on this device (Ctrl+S)" }));
 }
 
+function saveHealthText() {
+  if (app.status === "Save failed") {
+    return app.lastSaveAt ? `Save failed. Last saved ${elapsed(Date.now(), app.lastSaveAt)}.` : "Save failed. Not saved on this device.";
+  }
+  if (app.status === "Edited") {
+    return app.lastSaveAt ? `Saving soon. Last saved ${elapsed(Date.now(), app.lastSaveAt)}.` : "Not saved yet.";
+  }
+  return app.lastSaveAt ? `Saved ${elapsed(Date.now(), app.lastSaveAt)}.` : "Not saved yet.";
+}
+
 function songs(rename = false) {
   const name = h("input", { value: app.project.name, maxLength: 160, "aria-label": "Song name" });
   const message = h("p", { role: "alert" });
-  const list = h("div", { class: "song-list" }), room = h("p", { class: "muted xs" });
+  const list = h("div", { class: "song-list" });
+  const saveHealth = h("span"), versionHealth = h("span"), spaceHealth = h("span");
+  const health = h("div", { class: "backup-health", role: "status", "aria-label": "Backup health" },
+    h("span", null, h("b", null, "Last save"), saveHealth),
+    h("span", null, h("b", null, "Last version"), versionHealth),
+    h("span", null, h("b", null, "Free space"), spaceHealth));
+  let lastVersions: Version[] | null = null, versionFailed = false;
+  const showSave = () => {
+    saveHealth.textContent = saveHealthText();
+    saveHealth.classList.toggle("bad", app.status === "Save failed");
+  };
+  const showVersions = () => {
+    versionHealth.classList.toggle("bad", versionFailed || !app.historyOk);
+    if (!app.historyOk) {
+      versionHealth.textContent = lastVersions?.[0] ? `History failed. Last version ${elapsed(Date.now(), lastVersions[0].at)}.` : "History failed. Earlier versions are not being saved.";
+    } else if (versionFailed) {
+      versionHealth.textContent = "History failed. Earlier versions could not be read.";
+    } else if (!app.songId) {
+      versionHealth.textContent = "No song yet.";
+    } else if (lastVersions) {
+      versionHealth.textContent = lastVersions[0] ? `Last version ${elapsed(Date.now(), lastVersions[0].at)}.` : "None yet.";
+    } else {
+      versionHealth.textContent = "Checking...";
+    }
+  };
+  const loadVersions = () => {
+    versionFailed = false;
+    lastVersions = null;
+    showVersions();
+    const id = app.songId;
+    if (!id) return;
+    void versions(id).then((all) => {
+      if (app.songId !== id) return;
+      lastVersions = all;
+      showVersions();
+    }, () => {
+      if (app.songId !== id) return;
+      versionFailed = true;
+      showVersions();
+    });
+  };
+  const showSpace = () => {
+    const space = freeSpace(app.usage ?? 0, app.quota ?? 0);
+    spaceHealth.classList.toggle("warn", space.known && space.low);
+    spaceHealth.textContent = space.known ? `${formatSize(space.free)} free of ${formatSize(app.quota ?? 0)}.${space.low ? " Storage is almost full." : ""}` : "Unknown.";
+  };
   const dialog = h("dialog", { class: "song-dialog", "aria-label": "Song library" });
   const action = (label: string, fn: () => void | Promise<void>) => button(label, async () => {
-    try { await fn(); } catch (e) { message.textContent = e instanceof Error ? e.message : saveError; }
+    try { await fn(); } catch (e) { message.textContent = e instanceof Error ? e.message : saveError; showSave(); }
   });
   const title = () => {
     if (!name.value.trim()) throw new Error("Give your song a name.");
@@ -101,18 +157,23 @@ function songs(rename = false) {
         writeSong({ ...app.project, name: app.project.name + " copy" }, undefined, true, false);
         refresh();
       })),
-    message, h("h3", null, "Open a song"), list, room,
+    message, h("h3", null, "Open a song"), list, health,
     h("div", { class: "song-line" },
       action("Import project", async () => { dialog.close(); await openFile(); }),
       action("Export project", exportProject)));
-  void navigator.storage?.estimate?.().then(({ usage = 0, quota = 0 }) => {
-    const size = (n: number) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
-    if (quota) room.textContent = `Songs, recordings and samples use ${size(usage)} on this device. The browser allows up to ${size(quota)}.`;
-  });
+  showSave();
+  showVersions();
+  showSpace();
+  loadVersions();
+  const stopHealth = app.on(() => { showSave(); showVersions(); });
+  void navigator.storage?.estimate?.().then((est) => {
+    if (est) { app.usage = est.usage ?? 0; app.quota = est.quota ?? 0; }
+    showSpace();
+  }, () => showSpace());
   // Another tab may have saved something since.
   void openBook().then(refresh, () => { message.textContent = "Song storage unavailable. Export to keep a copy."; });
   try { refresh(); } catch { message.textContent = "Song storage unavailable. Export to keep a copy."; }
-  dialog.onclose = () => dialog.remove();
+  dialog.onclose = () => { stopHealth(); dialog.remove(); };
   document.body.append(dialog);
   dialog.showModal();
   if (rename) name.select();
