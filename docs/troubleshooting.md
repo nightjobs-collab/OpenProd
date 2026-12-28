@@ -59,9 +59,21 @@ It also needs Google Chrome or Chromium. If Chrome is installed somewhere unusua
 OPENPROD_CHROME="/path/to/chrome" npx openprod render night-drive
 ```
 
+## Save failed or storage is almost full
+
+- Choose **Export project** in the banner above the studio. This downloads your song and its samples before you leave.
+- Free space on the device, or check that the browser allows this site to store data.
+- Choose **Try again**. The banner goes away when the save works.
+- Open **Songs** to check the backup health row for the last save, the last earlier version and free space.
+- If earlier versions are unavailable, the studio says so. Export to keep a copy, or use **Back up this device** when saving works again.
+
+## Recover after a bad close
+
+The first screen shows **Recover last version** when the previous session did not close cleanly. It opens the last earlier version with plugins and live code off. Press **Run** in Code to allow a code track, or turn a plugin on in its device panel.
+
 ## Start over
 
-Your project, library and settings live in the browser. To reset everything, clear the site's data in your browser settings (this deletes the DJ library too). Use Songs > Export project for each song before clearing site data. Ctrl+S only saves locally.
+Your projects, DJ library and settings live in the browser. To move or keep all of them, choose **Back up this device** in the folder menu or **Songs** before clearing site data. Tick the audio choice if you want DJ audio, recordings and local samples in the file. To reset everything, clear the site's data in your browser settings. Then open **Restore from backup** and check the preview. Plugin trust and code approvals are not in a backup, so trust plugins and press **Run** for live code again. Ctrl+S only saves locally. Use **Export project** to keep a single song on its own.
 
 ## Still stuck
 

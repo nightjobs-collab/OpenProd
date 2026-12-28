@@ -1,5 +1,6 @@
 import { lastSong } from "../io/songs.ts";
 import { songBar } from "./songBar.ts";
+import { saveBanner } from "./saveHealth.ts";
 import { app } from "./app.ts";
 import { h, icon } from "./dom.ts";
 import { isBeat, rows } from "./beat.ts";
@@ -7,7 +8,7 @@ import { wordmark } from "../brand.ts";
 import { needle } from "../record.ts";
 import { reducedMotion } from "../motion.ts";
 
-export type Route = "record" | "beat" | "guide" | "dj" | "sound" | "studio" | "resume";
+export type Route = "record" | "beat" | "guide" | "dj" | "sound" | "studio" | "resume" | "recovery";
 export const simple = { active: false, page: 0 };
 const modeKey = "openprod-mode";
 export const narrowBeat = matchMedia("(max-width: 1019px)");
@@ -132,6 +133,7 @@ export function beatView(appearance: () => void) {
   return h("div", { class: "beat-page" },
     h("header", null, wordmark(eng.playing), h("span", null, "Simple"),
       h("button", { class: "simple-theme", title: "Appearance and themes", "aria-label": "Appearance and themes", onclick: appearance }, icon("palette")), modeButton()),
+    saveBanner(),
     songBar(),
     h("main", null,
       h("div", { class: "beat-title" }, h("h1", null, "Beat grid"),

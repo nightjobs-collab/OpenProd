@@ -6,21 +6,21 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 ## Priority order
 
-| Priority | Suggestion | Main benefit | Effort |
-| --- | --- | --- | --- |
-| 1 | Hold live code from imported projects | Stop untrusted code from running on open | Small |
-| 2 | Trust plugins by exact source, not whole site | Reduce the reach of a trusted plugin | Medium |
-| 3 | Make save health visible and add recovery mode | Prevent quiet data loss | Medium |
-| 4 | Add a full device backup and restore | Protect the DJ library and settings too | Large |
-| 5 | Catch errors globally and add a report the user can copy | Turn silent failures into useful reports | Medium |
-| 6 | Watch audio state and device changes | Recover from sleep, interruptions and unplugged devices | Medium |
-| 7 | Fix offline caching and the offline fallback | Avoid broken scripts and stale files offline | Small |
-| 8 | Add limits, progress and cancel to large imports and exports | Avoid freezes and out-of-memory failures | Medium |
-| 9 | Use the existing recording peak data to warn about clipping | Catch bad takes before they enter the song | Small |
-| 10 | Verify people and add simple roles when working together | Reduce impersonation and unwanted edits | Medium |
-| 11 | Keep the screen awake during playback and recording | Stop the device from sleeping during a set or take | Small |
-| 12 | Add a recovery bin for deleted songs | Make a mistaken delete reversible | Small |
-| 13 | Tighten the network policy around plugins | Limit what a bad page or plugin can load | Large |
+| Priority | Suggestion | Main benefit | Effort | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Hold live code from imported projects | Stop untrusted code from running on open | Small | Done |
+| 2 | Trust plugins by exact source, not whole site | Reduce the reach of a trusted plugin | Medium | Done |
+| 3 | Make save health visible and add recovery mode | Prevent quiet data loss | Medium | Done |
+| 4 | Add a full device backup and restore | Protect the DJ library and settings too | Large | Done |
+| 5 | Catch errors globally and add a report the user can copy | Turn silent failures into useful reports | Medium | Open |
+| 6 | Watch audio state and device changes | Recover from sleep, interruptions and unplugged devices | Medium | Open |
+| 7 | Fix offline caching and the offline fallback | Avoid broken scripts and stale files offline | Small | Open |
+| 8 | Add limits, progress and cancel to large imports and exports | Avoid freezes and out-of-memory failures | Medium | Open |
+| 9 | Use the existing recording peak data to warn about clipping | Catch bad takes before they enter the song | Small | Open |
+| 10 | Verify people and add simple roles when working together | Reduce impersonation and unwanted edits | Medium | Open |
+| 11 | Keep the screen awake during playback and recording | Stop the device from sleeping during a set or take | Small | Open |
+| 12 | Add a recovery bin for deleted songs | Make a mistaken delete reversible | Small | Open |
+| 13 | Tighten the network policy around plugins | Limit what a bad page or plugin can load | Large | Open |
 
 ## 1. Security and privacy
 
@@ -65,6 +65,8 @@ OpenProd already does many hard things well: projects stay on the device, import
 **Suggestion.** Add **Back up this device** and **Restore from backup**. Let the user choose whether to include DJ audio and recordings, because those files can be large. Restore into a preview that lists what will be replaced or added. Never overwrite newer songs without a choice. Keep the single-project export for sharing one song.
 
 **Done when.** A user can move all local work and settings to another browser and see exactly what the restore will change.
+
+**Status.** Done. **Back up this device** and **Restore from backup** are in the folder menu and the Songs dialog. Backups carry songs, earlier versions, the DJ library, playlists, patches, genres, MIDI mappings, workspaces, themes and settings, with optional audio. Restore shows a preview and keeps newer local songs unless the user ticks the choice to replace them.
 
 ### 2.3 Add limits, progress and cancel to large imports and exports
 
@@ -144,4 +146,4 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 ## Suggested first change
 
-Start with 1.1 and 1.2. Both are small changes with a direct security benefit, and both fit the trust rules already stated in `docs/plugins.md` and `docs/together.md`. Then do 2.1 and 3.1 so users can see and report failures before larger backup and policy work begins.
+Items 1.1, 1.2, 2.1 and 2.2 are done. Next, do 3.1 so users can see and report failures, then 3.3 and 2.3. The remaining items keep the same order unless new code adds a more urgent gap.

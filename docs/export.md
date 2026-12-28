@@ -24,13 +24,22 @@ Imports accept WAV, AIFF, FLAC, MP3, AAC/M4A, Ogg and Opus (what your browser ca
 
 | Export | Opens in |
 | --- | --- |
-| Save (`.openprod`) | OpenProd on any device. Plain JSON |
+| Save (`.openprod`) | OpenProd on any device. Plain JSON, one song with its local samples |
+| Device backup (`.openprod-backup`) | OpenProd on any device. A zip with the manifest and optional audio |
 | DAWproject | Bitwig Studio, Studio One, Cubase and others. Tracks, mixer, clips, notes, scenes and the arrangement |
 | DAWproject with audio | Same, with rendered stems embedded |
 | MIDI file | Any DAW or notation app. The arrangement, one track per track |
 | Clip MIDI | From the note editor: one clip as a MIDI file |
 
 **Open** accepts `.openprod`, `.dawproject` and `.mid`.
+
+## Device backup
+
+Use **Back up this device** in the folder menu or **Songs** to keep all local work and settings in one file. The backup has every song and earlier version, the DJ library with analysis, cues and playlists, saved patches, generated genres, MIDI mappings, workspaces, themes and other settings. Choose whether to include DJ audio, recordings and local samples. Audio can be large. Without it, the backup keeps the library data and settings only. Waveform caches are not stored and rebuild when a track loads.
+
+**Restore from backup** shows a preview before it writes anything. The preview lists songs, earlier versions, DJ tracks, playlists, generated samples, audio files and settings that will be added or replaced. A song that is newer on this device is kept unless you tick the choice to replace newer songs. Items on this device that are not in the backup stay. Plugin trust and code approvals stay on the device and are not carried in a backup. If audio is not included, the preview says so and existing audio on the device is left alone.
+
+Keep **Export project** for sharing one song or moving one song between browsers.
 
 ## DJ formats
 

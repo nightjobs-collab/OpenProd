@@ -24,9 +24,11 @@ import { hints, shell } from "./ui/shell.ts";
 import { studioActions } from "./ui/studio.ts";
 import { finishRecord } from "./ui/recording.ts";
 import { addTrack } from "./ui/session.ts";
-import { demoProject } from "./core/project.ts";
+import { demoProject, type Project } from "./core/project.ts";
 import { position } from "./core/time.ts";
-import { openBook } from "./io/songs.ts";
+import { openBook, parseProject } from "./io/songs.ts";
+import { latestVersion, type Version } from "./io/history.ts";
+import { elapsed, markSessionStart, uncleanStart } from "./io/save-health.ts";
 import { layout } from "./ui/layout.ts";
 import { joinFromLink } from "./ui/together.ts";
 
@@ -81,6 +83,16 @@ function keysUp(e: KeyboardEvent) {
 async function start() {
   applyTheme();
   await openBook().catch(() => { /* the save state says so once the studio opens */ });
+  // A marker from an earlier start means that page did not close cleanly. Offer its last kept version.
+  let recovery: { version: Version; project: Project } | null = null;
+  const previous = uncleanStart();
+  if (previous) {
+    try {
+      let v = await latestVersion(previous.song || undefined).catch(() => null);
+      if (!v && previous.song) v = await latestVersion().catch(() => null);
+      if (v) recovery = { version: v, project: parseProject(v.json) };
+    } catch { recovery = null; }
+  }
   const root = document.getElementById("app")!;
   const stage = h("div", { class: "intro-stage" }, recordEl({ id: "intro" }));
   stage.dataset.turn = "intro";
@@ -101,7 +113,7 @@ async function start() {
     try {
       // Unlock Web Audio in the user gesture. Opening the studio does not play a song.
       const wait = reducedMotion() || route !== "studio" ? 0 : 950;
-      await Promise.all([app.boot(), new Promise(r => setTimeout(r, wait))]);
+      await Promise.all([route === "recovery" ? app.boot({ recovery: true }) : app.boot(), new Promise(r => setTimeout(r, wait))]);
     } catch (e) {
       setDrop(false);
       intro.classList.remove("dropping");
@@ -112,6 +124,15 @@ async function start() {
     }
     // Check again after boot in case another tab saved a project during startup.
     const fresh = !app.songId && app.status !== "Save failed";
+    if (route === "recovery" && recovery) {
+      app.recoveryMode = true;
+      app.pluginsEnabled = false;
+      app.holdProjectCode(recovery.project);
+      app.setProject(recovery.project, true, recovery.version.song, true);
+      app.view = "session";
+      app.engine.mode = "session";
+      app.save();
+    }
     if (route === "beat" && fresh) app.setProject(beatProject());
     if ((route === "beat" || route === "resume") && isBeat(app.project)) {
       chooseMode(true);
@@ -129,7 +150,7 @@ async function start() {
         app.view = "sound";
         kbd.open = true;
       }
-    } else if (isBeat(app.project)) {
+    } else if (route !== "recovery" && isBeat(app.project)) {
       chooseMode(false);
       app.engine.launchScene(0);
     }
@@ -140,6 +161,7 @@ async function start() {
       addTrack("audio", false);
       app.view = "arrange";
     } else if (route === "studio" && fresh) { app.view = layout.views[0]; if (app.view === "arrange") app.engine.mode = "arrange"; }
+    markSessionStart(app.songId ?? "", app.project.name);
     studioActions();
     app.onStop = () => void finishRecord();
     hints();
@@ -178,9 +200,16 @@ async function start() {
     // Ask for MIDI quietly when the browser already granted it.
     navigator.permissions?.query({ name: "midi" as PermissionName }).then((s) => { if (s.state === "granted") app.midi.init(); }).catch(() => {});
   };
+  const recoveryNotice = recovery ? h("section", { class: "recovery", role: "alert" },
+    h("div", { class: "recovery-copy" },
+      h("strong", null, "The last session did not close cleanly."),
+      h("p", null, `Recover the last good version of "${recovery.version.name}"? Plugins and live code will stay off.`),
+      h("p", { class: "muted xs" }, `Kept ${elapsed(Date.now(), recovery.version.at)}.`)),
+    button("Recover last version", e => open("recovery", e), { class: "primary" })) : null;
   root.replaceChildren(h("div", { class: "intro welcome" },
     stage, h("span", { class: "static-label" }, ringText),
     h("div", { class: "intro-name" }, wordmark(), h("h1", null, "Produce it. Mix it. Master it. Play it. Your way.")),
+    recoveryNotice,
     choices(open),
     button(h("span", null, needle(false), "Start the studio"), e => open("studio", e), { class: "big studio-entry" })));
   syncRecords(root);

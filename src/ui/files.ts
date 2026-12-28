@@ -8,6 +8,7 @@ import { clipOf, demoProject, defaultSynth, newClip, newTrack } from "../core/pr
 import { encodeWav } from "../io/wav.ts";
 import { EXPORT_FORMATS, MIME, encodeAudio, extOf } from "../io/audio.ts";
 import { openHistory } from "./history.ts";
+import { openBackupDialog, openRestoreBackup } from "./backup.ts";
 import { audioIn, measureDelay, recPrefs, saveRecPrefs } from "./recording.ts";
 import { exportPref, setExportFormat } from "./master.ts";
 import { addBufferToLibrary, openOutputs } from "./dj.ts";
@@ -97,6 +98,9 @@ export function fileMenu(): HTMLElement {
     item("Save", saveFile, "Ctrl+S"),
     item("Earlier versions", openHistory, "go back"),
     item("Export project", exportProject, ".openprod with samples"),
+    h("div", { class: "glabel" }, "Device backup"),
+    item("Back up this device", openBackupDialog, "songs, DJ library, settings"),
+    item("Restore from backup", openRestoreBackup, ".openprod-backup with preview"),
     h("div", { class: "glabel" }, "Export"),
     h("label", { class: "mi fmt" }, h("span", null, "Audio format"), select(exportPref.format, EXPORT_FORMATS, (v) => setExportFormat(v), "xs")),
     item("Mixdown", async () => {
