@@ -15,7 +15,7 @@ OpenProd already does many hard things well: projects stay on the device, import
 | 5 | Catch errors globally and add a report the user can copy | Turn silent failures into useful reports | Medium | Open |
 | 6 | Watch audio state and device changes | Recover from sleep, interruptions and unplugged devices | Medium | Open |
 | 7 | Fix offline caching and the offline fallback | Avoid broken scripts and stale files offline | Small | Open |
-| 8 | Add limits, progress and cancel to large imports and exports | Avoid freezes and out-of-memory failures | Medium | Open |
+| 8 | Add limits, progress and cancel to large imports and exports | Avoid freezes and out-of-memory failures | Medium | Done |
 | 9 | Use the existing recording peak data to warn about clipping | Catch bad takes before they enter the song | Small | Open |
 | 10 | Verify people and add simple roles when working together | Reduce impersonation and unwanted edits | Medium | Open |
 | 11 | Keep the screen awake during playback and recording | Stop the device from sleeping during a set or take | Small | Open |
@@ -75,6 +75,8 @@ OpenProd already does many hard things well: projects stay on the device, import
 **Suggestion.** Add clear limits for project file size, asset count and decoded sample memory. Check the limits before decoding. Show a progress bar with **Cancel** for import, project export and stem export. Keep the current song unchanged if the user cancels. Say what limit was hit and what to do next.
 
 **Done when.** A large or malformed file fails with a useful message instead of freezing the tab. The user can stop a long export.
+
+**Status.** Done. Project files are limited to 128 MB, 64 embedded samples and 256 MB of decoded sample memory. The limits are checked before audio decoding. Project import, project export, stem export and DAWproject with audio show progress with **Cancel**. A limit message names the limit and the next step. A cancelled import leaves the current song unchanged, and a cancelled export downloads nothing.
 
 ### 2.4 Warn about clipped recordings and guard the tab while recording
 
@@ -146,4 +148,4 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 ## Suggested first change
 
-Items 1.1, 1.2, 2.1 and 2.2 are done. Next, do 3.1 so users can see and report failures, then 3.3 and 2.3. The remaining items keep the same order unless new code adds a more urgent gap.
+Items 1.1, 1.2, 2.1, 2.2 and 2.3 are done. Next, do 3.1 so users can see and report failures, then 3.3. The remaining items keep the same order unless new code adds a more urgent gap.

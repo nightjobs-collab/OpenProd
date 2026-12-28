@@ -33,6 +33,20 @@ Imports accept WAV, AIFF, FLAC, MP3, AAC/M4A, Ogg and Opus (what your browser ca
 
 **Open** accepts `.openprod`, `.dawproject` and `.mid`.
 
+## Limits, progress and Cancel
+
+Project files (`.openprod`) have these limits:
+
+| Limit | Value |
+| --- | --- |
+| Project file size | 128 MB |
+| Embedded samples | 64 |
+| Decoded sample memory | 256 MB |
+
+OpenProd checks the limits before it decodes audio. The size limit applies to project import and export. The sample count and decoded memory limits apply to the samples that the project carries. The decoded memory estimate uses the audio header where possible. For other formats it estimates eight times the stored size.
+
+Project import, project export, **Stems (zip of WAVs)** and **DAWproject with audio** show a progress bar with **Cancel**. Cancel stops the operation. The current song stays unchanged and nothing is downloaded. When a limit is hit, the message names the limit and says what to do next: remove long recordings, unused layers or clips, or export stems as separate audio files.
+
 ## Device backup
 
 Use **Back up this device** in the folder menu or **Songs** to keep all local work and settings in one file. The backup has every song and earlier version, the DJ library with analysis, cues and playlists, saved patches, generated genres, MIDI mappings, workspaces, themes and other settings. Choose whether to include DJ audio, recordings and local samples. Audio can be large. Without it, the backup keeps the library data and settings only. Waveform caches are not stored and rebuild when a track loads.

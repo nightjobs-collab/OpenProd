@@ -5,7 +5,7 @@ import { VIEW_INFO } from "./views.ts";
 import { layout, setLayout, WORKSPACES } from "./layout.ts";
 import { useWorkspace } from "./customize.ts";
 import { bar } from "./shell.ts";
-import { exportProject, openFile, saveFile } from "./files.ts";
+import { EXPORT_CANCELLED, exportProject, openFile, saveFile } from "./files.ts";
 import { browser, toggleBrowser } from "./browser.ts";
 import { keys as kbd, toggleKeys } from "./keyboard.ts";
 import { openPalette } from "./palette.ts";
@@ -70,7 +70,11 @@ export function studioActions() {
     { id: "open", label: "Open a file", group: "Song", icon: "folder", keys: "mod+o", run: () => void openFile() },
     { id: "together", label: "Work together", group: "Song", icon: "people", run: () => openTogether(), on: sharing, hint: "collaborate share live invite join friend" },
     { id: "history", label: "Earlier versions", group: "Song", icon: "clock", run: () => void openHistory(), hint: "history restore backup" },
-    { id: "export", label: "Export the project", group: "Song", icon: "export", run: () => void exportProject() },
+    { id: "export", label: "Export the project", group: "Song", icon: "export", run: () => {
+      void exportProject().then((ok) => {
+        if (!ok) toast(EXPORT_CANCELLED);
+      }, (e) => toast(e instanceof Error ? e.message : String(e), "error"));
+    } },
     { id: "settings", label: "Audio, MIDI and other apps", group: "Song", icon: "gear", run: () => bar.toggle("settings"), hint: "settings microphone latency output controller" },
   );
 }
