@@ -126,9 +126,11 @@ Use **Export project** when you want to share or move only one song. Keep the si
 
 Message toasts at the bottom show short status text. Normal messages hide after a few seconds. Error messages stay until you select **Dismiss**. They also go to the error log.
 
-Open **Error log** in the folder menu or in the gear settings. It keeps the last 20 errors in this tab with the time, view, browser, app version and audio state. Choose **Copy report** to copy a text report for an issue. Choose **Clear** to empty the log. The report does not include song content, lyrics, recordings or file paths. File paths and local data links are replaced with short tags. The log stays in this tab until you clear it or reload the page.
+Each error message uses the same pattern: what failed, the likely cause and one action. When a matching help section exists, choose **Troubleshooting** in the message to open it. Technical detail, such as the browser error text, goes to the error log instead of the first line.
 
-Uncaught errors and unhandled promise rejections go to the same log and show a short error message.
+Open **Error log** in the folder menu or in the gear settings. It keeps the last 20 errors in this tab with the time, view, browser, app version, audio state and technical detail. Choose **Copy report** to copy a text report for an issue. Choose **Clear** to empty the log. The report does not include song content, lyrics, recordings or file paths. File paths and local data links are replaced with short tags. The log stays in this tab until you clear it or reload the page.
+
+Uncaught errors and unhandled promise rejections go to the same log and show the same friendly error message with a link to troubleshooting.
 
 ### Audio stops and device changes
 

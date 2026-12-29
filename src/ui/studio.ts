@@ -1,5 +1,6 @@
 import { app, type View } from "./app.ts";
-import { toast } from "./dom.ts";
+import { ERROR_GUIDES } from "../io/error-guidance.ts";
+import { toast, toastError } from "./dom.ts";
 import { addActions, edit, type Edit } from "./actions.ts";
 import { VIEW_INFO } from "./views.ts";
 import { layout, setLayout, WORKSPACES } from "./layout.ts";
@@ -73,7 +74,7 @@ export function studioActions() {
     { id: "export", label: "Export the project", group: "Song", icon: "export", run: () => {
       void exportProject().then((ok) => {
         if (!ok) toast(EXPORT_CANCELLED);
-      }, (e) => toast(e instanceof Error ? e.message : String(e), "error"));
+      }, (e) => toastError(e, ERROR_GUIDES.exportProject));
     } },
     { id: "settings", label: "Audio, MIDI and other apps", group: "Song", icon: "gear", run: () => bar.toggle("settings"), hint: "settings microphone latency output controller" },
   );

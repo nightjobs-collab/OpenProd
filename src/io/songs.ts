@@ -11,7 +11,7 @@ export interface SongFile { id: string; name: string; updated: number; manual: b
 interface Book { version: 1; active: string; songs: SongFile[] }
 type Row = { id: string; name: string; updated: number; manual: boolean; json: string };
 const OLD = "openprod-songs-v1", OLDEST = "openprod-project", LAST = "openprod-unsaved";
-export const saveError = "Save failed. Export your project before leaving.";
+export const saveError = "Save failed. This browser could not store the song. Export your project before leaving.";
 
 let rows = new Map<string, Row>(), active = "", db: IDBDatabase | null = null;
 let queue: Promise<unknown> = Promise.resolve();

@@ -100,7 +100,9 @@ test("songs survive reload, quota, corrupt imports and transfer with local sampl
   await page.getByText("Save failed", { exact: true }).waitFor();
   await click("Songs");
   await click("New");
-  await page.getByRole("alert").waitFor();
+  const blocked = page.locator(".song-dialog p[role=alert]");
+  await blocked.waitFor();
+  assert.match(await blocked.textContent(), /Save failed.*Export your project/);
   assert.deepEqual(await sample(), imported);
   assert.deepEqual(errors, []);
 });

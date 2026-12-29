@@ -36,7 +36,7 @@ test("generated samples survive failed writes and play in a different project",a
     };
   });
   await click("Save to Samples");
-  await page.getByText(/Could not save. Check device/).waitFor();
+  await page.getByText(/Could not save the generated sample.*Check device storage/).waitFor();
   const save=async()=>{
     await click("Save to Samples");
     await page.getByText("Saved in Samples → Generated.").waitFor();

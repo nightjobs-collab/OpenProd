@@ -1,7 +1,8 @@
 import type { SigChange, TempoPoint } from "../core/time.ts";
 import { barAt, barLen, bars, SIGS, timeMap, validSig } from "../core/time.ts";
 import { app } from "./app.ts";
-import { button, h, toast } from "./dom.ts";
+import { ERROR_GUIDES } from "../io/error-guidance.ts";
+import { button, h, toastError } from "./dom.ts";
 import { ask, popMenu, type Item } from "./menu.ts";
 
 type Sig = [number, number];
@@ -29,7 +30,7 @@ export function sigItems(bar: number, now: Sig): Item[] {
   return [...SIGS.map((s): Item => ({ label: text(s), hint: text(s) === text(now) ? "now" : "", run: () => setSig(bar, s) })), "line",
     { label: "Another...", run: () => ask("Time signature, like 11/8", text(now), (v) => {
       const s = v.split("/").map((x) => Number(x.trim()));
-      if (validSig(s)) setSig(bar, s); else toast("Write it as beats/note, like 7/8. The second number is 1, 2, 4, 8 or 16.", "error");
+      if (validSig(s)) setSig(bar, s); else toastError(undefined, ERROR_GUIDES.timeSignature);
     }) }];
 }
 

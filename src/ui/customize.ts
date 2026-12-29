@@ -1,5 +1,6 @@
+import { ERROR_GUIDES } from "../io/error-guidance.ts";
 import { app, type View } from "./app.ts";
-import { button, download, h, icon, pickFile, toast } from "./dom.ts";
+import { button, download, h, icon, pickFile, toast, toastError } from "./dom.ts";
 import { ALL_VIEWS, WORKSPACES, cleanLayout, dropWorkspace, keepWorkspace, layout, savedWorkspaces, setLayout, type Layout } from "./layout.ts";
 import { action, allActions, comboOf, isCustom, keyOf, match, resetKeys, setKey, showKey } from "./actions.ts";
 import { ask } from "./menu.ts";
@@ -72,7 +73,7 @@ export function customizePanel(close: () => void, look: () => void): HTMLElement
           pick("Timeline tracks", layout.lanes, [["small", "Small"], ["medium", "Medium"], ["large", "Large"]], (lanes) => put({ lanes })),
           pick("Help at the bottom", layout.hints ? "y" : "n", [["y", "Show"], ["n", "Hide"]], (v) => put({ hints: v === "y" })))),
       h("div", { class: "row gap" },
-        button("Save as a workspace", () => ask("Name this workspace", WORKSPACES.some((w) => w.name === layout.name) ? "My workspace" : layout.name, (v) => { if (WORKSPACES.some((w) => w.name === v)) { toast("That name is taken by a built-in workspace", "error"); return; } keepWorkspace(v); app.render(); }), { class: "sm primary" }),
+        button("Save as a workspace", () => ask("Name this workspace", WORKSPACES.some((w) => w.name === layout.name) ? "My workspace" : layout.name, (v) => { if (WORKSPACES.some((w) => w.name === v)) { toastError(undefined, ERROR_GUIDES.workspaceName); return; } keepWorkspace(v); app.render(); }), { class: "sm primary" }),
         button("Export", () => download(`${layout.name.toLowerCase().replace(/\W+/g, "-")}.openprod-workspace.json`, JSON.stringify({ layout, shortcuts: Object.fromEntries(allActions().filter((a) => isCustom(a.id)).map((a) => [a.id, keyOf(a.id)])), theme: theme() }, null, 2), "application/json"), { class: "sm", tip: "Layout, shortcuts and colors in one file, for another computer" }),
         button("Import", async () => {
           const [f] = await pickFile(".json,application/json");
@@ -84,7 +85,7 @@ export function customizePanel(close: () => void, look: () => void): HTMLElement
             for (const [k, v] of Object.entries(j.shortcuts ?? {})) if (action(k) && typeof v === "string") setKey(k, v);
             if (j.theme) applyTheme(sanitize(j.theme));
             app.render();
-          } catch { toast("That file is not a workspace", "error"); }
+          } catch (e) { toastError(e, ERROR_GUIDES.workspaceImport); }
         }, { class: "sm" })),
     ],
     bar: () => {

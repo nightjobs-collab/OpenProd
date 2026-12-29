@@ -5,6 +5,8 @@ import {
   scrubMessage, setErrorContextProvider, shortMessage,
 } from "../src/io/error-log.ts";
 
+const errorTextSample = () => "Could not decode that audio file. It may be damaged. Choose another file.";
+
 const context = { view: "arrange", browser: "Chrome 131", version: "0.3.0", audio: "running, 48 kHz, playing" };
 
 test("browserName names common browsers", () => {
@@ -87,16 +89,35 @@ test("error log keeps the last entries and formats a report with context", () =>
   assert.match(empty, /No errors recorded/);
 });
 
+test("error log keeps technical detail separate and scrubs it", () => {
+  const log = createErrorLog({ now: () => 5000 });
+  const entry = log.add(
+    errorTextSample(),
+    "toast",
+    { ...context, view: "master" },
+    "TypeError: decode failed at C:\\Users\\Alice\\song.wav",
+  );
+  assert.equal(entry.message, errorTextSample());
+  assert.equal(entry.detail, "TypeError: decode failed at <path>");
+  const report = log.report(context, 5000);
+  assert.ok(report.includes(`Message: ${errorTextSample()}`));
+  assert.ok(report.includes("Detail: TypeError: decode failed at <path>"));
+  assert.ok(!report.includes("Alice"));
+  assert.ok(!report.includes("song.wav"));
+});
+
 test("recordError uses the active context provider", () => {
   errorLog.clear();
   setErrorContextProvider(() => ({ ...context, view: "dj", audio: "running, 44 kHz, stopped" }));
-  const entry = recordError("failure /Users/alice/private.wav", "rejection");
+  const entry = recordError("failure /Users/alice/private.wav", "rejection", "TypeError: /Users/alice/private.wav");
   assert.equal(entry.view, "dj");
   assert.equal(entry.source, "rejection");
+  assert.equal(entry.detail, "TypeError: <path>");
   assert.ok(!entry.message.includes("alice"));
   const report = errorLog.report();
   assert.ok(report.includes("View: dj"));
   assert.ok(report.includes("Audio: running, 44 kHz, stopped"));
   assert.ok(!report.includes("private.wav"));
+  assert.ok(report.includes("Detail: TypeError: <path>"));
   errorLog.clear();
 });

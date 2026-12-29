@@ -1,6 +1,7 @@
 import { watchAudio, type AudioNotice } from "../io/audio-watch.ts";
+import { ERROR_GUIDES } from "../io/error-guidance.ts";
 import { app } from "./app.ts";
-import { button, h, toast } from "./dom.ts";
+import { button, h, toastError } from "./dom.ts";
 import { refreshAudioInput } from "./recording.ts";
 
 let watch: ReturnType<typeof watchAudio> | null = null;
@@ -10,7 +11,7 @@ async function recheckDevices(): Promise<void> {
   try { await app.out.refresh(); } catch { /* keep the current output */ }
   let lostInput = false;
   try { lostInput = await refreshAudioInput(); } catch { /* keep watching */ }
-  if (lostInput) toast("The audio input was disconnected. Choose another input.", "error");
+  if (lostInput) toastError(undefined, ERROR_GUIDES.audioInputLost);
   app.render();
 }
 
@@ -37,7 +38,7 @@ export function audioBanner(): HTMLElement | null {
         b.disabled = true;
         b.textContent = "Resuming...";
         try { await watch?.resume(); }
-        catch { toast("Audio did not resume. Reload the page to start sound again.", "error"); }
+        catch (e) { toastError(e, ERROR_GUIDES.audioResume); }
         app.render();
       }, { class: "primary sm" });
   return h("div", { class: `save-banner audio-banner ${reload ? "blocking" : "warning"}`, role: "alert", "data-audio": notice.kind },

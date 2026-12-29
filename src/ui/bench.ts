@@ -4,7 +4,8 @@ import { limits, maxRoutes, sources, targets } from "../core/routing.ts";
 import { defaultSynth, type SynthParams, type Route, uid, type Track, type Instrument, type Fx } from "../core/project.ts";
 import { app } from "./app.ts";
 import { deviceView } from "./devices.ts";
-import { button, h, live as moving, select } from "./dom.ts";
+import { ERROR_GUIDES, errorText } from "../io/error-guidance.ts";
+import { button, h, live as moving, select, setErrorText } from "./dom.ts";
 import { addTrack } from "./session.ts";
 
 type Patch = { id: string; name: string; instrument: Instrument; fx: Fx[] };
@@ -160,7 +161,7 @@ export function soundDesign() {
   const refresh = () => {
     try {
       saved.replaceChildren(h("option", { value: "" }, "My patches"), ...patches().map(p => h("option", { value: p.id }, p.name)));
-    } catch { msg.textContent = "Patch storage unavailable."; }
+    } catch { msg.textContent = errorText(ERROR_GUIDES.patchStorage); }
   };
   refresh();
   const save = button("Save patch", () => {
@@ -171,7 +172,7 @@ export function soundDesign() {
       refresh();
       saved.value = p.id;
       msg.textContent = "Saved locally";
-    } catch { msg.textContent = "Patch could not be saved."; }
+    } catch (e) { setErrorText(msg, e, ERROR_GUIDES.patchSave); }
   });
   const load = button("Use on track", () => {
     if (app.engine.playing) { msg.textContent = "Stop playback to change patches."; return; }
@@ -181,7 +182,7 @@ export function soundDesign() {
     t.instrument = patch.instrument;
     t.fx = patch.fx.map(f => ({ ...f, id: uid("f") }));
     app.changed({ rebuild: t });
-    void app.ensureSamples().then(r => { if (r.failed) { const el = document.querySelector(".bench [role=status]"); if (el) el.textContent = "Patch samples missing."; } });
+    void app.ensureSamples().then(r => { if (r.failed) { const el = document.querySelector(".bench [role=status]"); if (el) setErrorText(el as HTMLElement, undefined, ERROR_GUIDES.samplesLoad(r.failed)); } });
   });
   const note = h("input", { type: "number", min: 0, max: 127, value: t.instrument.type === "drums" ? 36 : pitch, "aria-label": "MIDI note" });
   note.onchange = () => { if (note.checkValidity() && Number.isFinite(note.valueAsNumber)) pitch = note.valueAsNumber; };

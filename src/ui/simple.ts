@@ -3,7 +3,7 @@ import { songBar } from "./songBar.ts";
 import { saveBanner } from "./saveHealth.ts";
 import { audioBanner } from "./audioWatch.ts";
 import { app } from "./app.ts";
-import { h, icon } from "./dom.ts";
+import { guideLink, h, icon } from "./dom.ts";
 import { isBeat, rows } from "./beat.ts";
 import { wordmark } from "../brand.ts";
 import { needle } from "../record.ts";
@@ -38,7 +38,7 @@ export function choices(open: (route: Route, e: MouseEvent) => void) {
   if (location.hash.startsWith("#join=")) return h("p", { class: "resume" }, "Someone invited you to work on a song together. Start the studio to join.");
   let saved;
   try { saved = lastSong()?.project; } catch {
-    return h("p", { role: "alert" }, "Song storage could not be read. Export your work before leaving.");
+    return h("p", { role: "alert" }, "Song storage could not be read. The browser may be blocking this site's storage. Export your work before leaving. ", guideLink("save-failed-or-storage-is-almost-full"));
   }
   if (saved) {
     let resume = false;

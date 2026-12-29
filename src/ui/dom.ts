@@ -1,5 +1,6 @@
 import { Controls } from "../core/controls.ts";
-import { recordError } from "../io/error-log.ts";
+import { recordError, type ErrorSource } from "../io/error-log.ts";
+import { guidanceFor, troubleshootingHref, type ErrorGuidance, type TroubleshootingSection } from "../io/error-guidance.ts";
 
 type Child = Node | string | number | null | undefined | false | Child[];
 type Props = Record<string, unknown> & { class?: string; style?: string };
@@ -293,7 +294,11 @@ function dismissToast() {
   const t = $(".toast");
   if (t) t.classList.remove("show");
 }
-export function toast(msg: string, kind: "info" | "error" = "info", logError = kind === "error") {
+export function guideLink(section: TroubleshootingSection): HTMLAnchorElement {
+  return h("a", { class: "guide-link", href: troubleshootingHref(section), target: "_blank", rel: "noopener" }, "Troubleshooting");
+}
+
+export function toast(msg: string, kind: "info" | "error" = "info", logError = kind === "error", link?: { href: string; label: string }) {
   let t = $(".toast");
   if (!t) document.body.appendChild((t = h("div", { class: "toast" })));
   clearTimeout(toastTimer);
@@ -302,13 +307,40 @@ export function toast(msg: string, kind: "info" | "error" = "info", logError = k
   t.setAttribute("role", kind === "error" ? "alert" : "status");
   t.setAttribute("aria-live", kind === "error" ? "assertive" : "polite");
   t.setAttribute("aria-atomic", "true");
+  const body = h("span", { class: "toast-msg" }, msg, link ? [" ", h("a", { class: "toast-link", href: link.href, target: "_blank", rel: "noopener" }, link.label)] : null);
   if (kind === "error") {
     const close = h("button", { class: "toast-close", type: "button", "aria-label": "Dismiss error", title: "Dismiss error", onclick: dismissToast }, icon("x"));
-    t.replaceChildren(h("span", { class: "toast-msg" }, msg), close);
+    t.replaceChildren(body, close);
   } else {
-    t.replaceChildren(h("span", { class: "toast-msg" }, msg));
+    t.replaceChildren(body);
     toastTimer = window.setTimeout(() => { t!.classList.remove("show"); }, 3000);
   }
+}
+
+// Shows an error in the standard pattern, links the matching help and logs technical details separately.
+export function toastError(error: unknown, fallback: ErrorGuidance = { failed: "Something went wrong", cause: "The browser could not finish that action", action: "Reload the page and try again", section: "an-unexpected-error-appeared" }, source: ErrorSource = "toast") {
+  if (error && typeof error === "object" && (error as { name?: unknown }).name === "ProjectLimitError" && typeof (error as { message?: unknown }).message === "string") {
+    const text = (error as Error).message;
+    recordError(text, source, `ProjectLimitError: ${text}`);
+    toast(text, "error", false, { href: troubleshootingHref("a-project-or-stem-export-is-too-large-or-was-cancelled"), label: "Troubleshooting" });
+    return;
+  }
+  const info = guidanceFor(error, fallback);
+  recordError(info.text, source, info.detail);
+  toast(info.text, "error", false, info.section ? { href: troubleshootingHref(info.section), label: "Troubleshooting" } : undefined);
+}
+
+// Shows an error text that already follows the pattern, such as a project limit message.
+export function toastErrorText(text: string, section?: TroubleshootingSection, detail?: string) {
+  recordError(text, "toast", detail);
+  toast(text, "error", false, section ? { href: troubleshootingHref(section), label: "Troubleshooting" } : undefined);
+}
+
+// Puts an error message and its help link into an existing status element.
+export function setErrorText(el: HTMLElement, error: unknown, fallback: ErrorGuidance) {
+  const info = guidanceFor(error, fallback);
+  recordError(info.text, "toast", info.detail);
+  el.replaceChildren(info.text, ...(info.section ? [" ", guideLink(info.section)] : []));
 }
 
 // Peak level of an analyser in dBFS.

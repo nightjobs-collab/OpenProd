@@ -1,10 +1,11 @@
 import { version as APP_VERSION } from "../../package.json";
 import {
-  browserName, errorLog, errorMessage, recordError, setErrorContextProvider, shortMessage,
+  browserName, errorLog, setErrorContextProvider,
   type ErrorContext, type ErrorEntry, type ErrorSource,
 } from "../io/error-log.ts";
+import { ERROR_GUIDES } from "../io/error-guidance.ts";
 import { app } from "./app.ts";
-import { button, h, icon, toast } from "./dom.ts";
+import { button, h, icon, setErrorText, toastError } from "./dom.ts";
 
 const SOURCE_LABEL: Record<ErrorSource, string> = {
   toast: "Message",
@@ -67,6 +68,7 @@ function entryView(entry: ErrorEntry): HTMLElement {
       h("span", null, SOURCE_LABEL[entry.source]),
       h("span", null, `View: ${entry.view}`)),
     h("p", { class: "error-message" }, entry.message),
+    entry.detail ? h("p", { class: "error-detail" }, `Detail: ${entry.detail}`) : null,
     h("p", { class: "error-context" }, `${entry.browser}. OpenProd ${entry.version}. Audio: ${entry.audio}.`));
 }
 
@@ -79,15 +81,11 @@ export function installErrorHandlers(): void {
   setErrorContextProvider(errorContext);
   window.addEventListener("error", (event) => {
     const e = event as ErrorEvent;
-    const message = errorMessage(e.error ?? e.message);
-    recordError(message, "error");
-    toast(`Unexpected error: ${shortMessage(message)}`, "error", false);
+    toastError(e.error ?? e.message, ERROR_GUIDES.unexpected, "error");
   });
   window.addEventListener("unhandledrejection", (event) => {
     const e = event as PromiseRejectionEvent;
-    const message = errorMessage(e.reason);
-    recordError(message, "rejection");
-    toast(`Unexpected error: ${shortMessage(message)}`, "error", false);
+    toastError(e.reason, ERROR_GUIDES.unexpected, "rejection");
   });
 }
 
@@ -98,7 +96,8 @@ export function openErrorLog(): void {
   const copy = button("Copy report", async () => {
     const ok = await copyText(errorLog.report(errorContext()));
     status.className = ok ? "error-status" : "error-status bad";
-    status.textContent = ok ? "Report copied." : "Could not copy the report. Your browser blocked clipboard access.";
+    if (ok) status.textContent = "Report copied.";
+    else setErrorText(status, undefined, ERROR_GUIDES.copyReport);
   }, { class: "primary" });
   const clear = button("Clear", () => {
     errorLog.clear();

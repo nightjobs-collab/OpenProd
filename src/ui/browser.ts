@@ -1,5 +1,7 @@
 import { app } from "./app.ts";
-import { button, h, icon, pickFile, toast } from "./dom.ts";
+import { ERROR_GUIDES, errorText } from "../io/error-guidance.ts";
+import { recordError } from "../io/error-log.ts";
+import { button, guideLink, h, icon, pickFile, toast, toastError } from "./dom.ts";
 import { addTrack } from "./session.ts";
 import { Synth } from "../core/instruments.ts";
 import { FX_DEFAULTS, FX_LABEL, FX_OWN } from "../core/fx-spec.ts";
@@ -38,7 +40,8 @@ async function loadVcsl() {
   try {
     [browser.vInsts, browser.vHits] = await Promise.all([vcslInsts(), vcslHits()]);
   } catch (e) {
-    browser.vError = `Could not load the VCSL catalog (${e instanceof Error ? e.message : e})`;
+    browser.vError = errorText(ERROR_GUIDES.catalogLoad);
+    recordError(browser.vError, "toast", e instanceof Error ? e.message : String(e));
   }
   app.render();
 }
@@ -52,7 +55,7 @@ function previewOut() { return app.engine.master.input; }
 async function previewBuffer(id: string, rate = 1) {
   previewSrc?.stop();
   const b = await loadSample(app.ctx, id);
-  if (!b) return toast("Could not load that sound", "error");
+  if (!b) return toastError(undefined, ERROR_GUIDES.soundLoad);
   const s = app.ctx.createBufferSource(), g = app.ctx.createGain();
   s.buffer = b; s.playbackRate.value = rate; g.gain.value = 0.7;
   s.connect(g).connect(previewOut());
@@ -90,7 +93,7 @@ async function withSamples(t: Track, label: string) {
   if (need.some((id) => id.startsWith("vcsl:"))) toast(`Downloading ${label}...`);
   const r = await app.ensureSamples(need, (d, n) => { if (n > 4 && (d % 4 === 0 || d === n)) toast(`${label}: ${d} of ${n} samples`); });
   app.changed({ rebuild: t });
-  if (r.failed) toast(`${r.failed} samples could not be loaded. Check your connection and try again.`, "error");
+  if (r.failed) toastError(undefined, ERROR_GUIDES.samplesLoad(r.failed));
   else if (need.length) toast(`${label} ready`);
 }
 
@@ -158,7 +161,7 @@ async function importSfz() {
   pick.setAttribute("webkitdirectory", "");
   const files: File[] = await new Promise((res) => { pick.addEventListener("change", () => res([...(pick.files ?? [])])); pick.click(); });
   const sfz = files.filter((f) => /\.sfz$/i.test(f.name));
-  if (!sfz.length) return toast("No .sfz file in that folder", "error");
+  if (!sfz.length) return toastError(undefined, ERROR_GUIDES.sfzMissing);
   const file = sfz.length === 1 ? sfz[0] : sfz.sort((a, b) => a.name.length - b.name.length)[0];
   const rel = (f: File) => (f as File & { webkitRelativePath: string }).webkitRelativePath || f.name;
   const dir = rel(file).split("/").slice(0, -1).join("/");
@@ -175,7 +178,7 @@ async function importSfz() {
     try { await app.addSample(f, id); } catch { missing++; continue; }
     zones.push({ s: id, root: r.root, lo: r.lo, hi: r.hi, vlo: r.vlo, vhi: r.vhi });
   }
-  if (!zones.length) return toast("None of the samples in that SFZ could be read", "error");
+  if (!zones.length) return toastError(undefined, ERROR_GUIDES.sfzRead);
   const t = target("sampler", true);
   if (t.instrument.type !== "sampler") return;
   const name = file.name.replace(/\.sfz$/i, "");
@@ -222,7 +225,7 @@ function readGenerated() {
     if (browser.section === "samples") app.render();
   }).catch(() => {
     if (version === generation) generated = undefined;
-    toast("Could not read generated samples", "error");
+    toastError(undefined, ERROR_GUIDES.generatedRead);
   });
 }
 
@@ -310,7 +313,7 @@ export function browserView(): HTMLElement {
 
   const items = h("div", { class: "br-items", tabIndex: 0 });
   if (browser.section === "packs") items.append(packsPanel());
-  else if (browser.vError && (browser.section === "instruments" || browser.section === "samples")) items.append(h("p", { class: "muted xs br-note" }, browser.vError));
+  else if (browser.vError && (browser.section === "instruments" || browser.section === "samples")) items.append(h("p", { class: "muted xs br-note" }, browser.vError, " ", guideLink("library-instruments-do-not-load")));
   for (const [g, rs] of groups) {
     const closed = browser.collapsed.has(g) && !q;
     items.append(h("div", { class: `br-group ${closed ? "closed" : ""}`, onclick: () => { closed ? browser.collapsed.delete(g) : browser.collapsed.add(g); app.render(); } }, icon(closed ? "right" : "down"), g, h("span", { class: "dim" }, String(rs.length))));

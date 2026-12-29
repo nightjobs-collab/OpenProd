@@ -1,7 +1,8 @@
 // Headphones and hardware mixers: which way each part of the DJ setup leaves the computer.
 import type { Target } from "../io/output.ts";
+import { ERROR_GUIDES, UserError } from "../io/error-guidance.ts";
 import { app } from "./app.ts";
-import { button, h, select, toast } from "./dom.ts";
+import { button, h, select, toastError } from "./dom.ts";
 import { DECKS, type Deck } from "../dj/deck.ts";
 
 const STORE = "openprod-dj-out";
@@ -44,7 +45,7 @@ export const djOut = {
     app.engine.master.out.connect(mainSide).connect(phones);
     level();
     app.out.on(() => { this.route(); app.render(); });
-    app.out.onError = (m) => toast(m, "error");
+    app.out.onError = (error) => toastError(new UserError(error), ERROR_GUIDES.outputOpen);
   },
 
   // The decks in use.
@@ -123,7 +124,7 @@ export const djOut = {
 
 // The main output device, and a way to make the browser show the devices.
 export function mainOutput(): HTMLElement {
-  const out = app.out, fail = (e: unknown) => toast(e instanceof Error ? e.message : String(e), "error");
+  const out = app.out, fail = (e: unknown) => toastError(e, ERROR_GUIDES.outputList);
   const show = async () => { try { const id = await out.ask(); if (id && out.canPickMain) await out.setMain(id); } catch (e) { fail(e); } };
   const row = (...kids: Node[]) => h("div", { class: "out-row" }, h("span", null, "Main output"), ...kids);
   if (!out.named) return row(button("Show my audio devices", show, { class: "sm", title: "The browser asks for the microphone first, because it hides device names until then. Nothing is recorded" }));

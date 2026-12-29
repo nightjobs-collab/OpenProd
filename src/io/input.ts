@@ -1,5 +1,6 @@
 import { Recorder } from "../core/recorder.ts";
 import { inputLost } from "./audio-watch.ts";
+import { ERROR_GUIDES, UserError } from "./error-guidance.ts";
 
 // The microphone or audio interface, with the browser's voice processing turned off.
 export class AudioIn {
@@ -16,13 +17,14 @@ export class AudioIn {
   async start(device = "", mono = true) {
     if (this.open && this.device === device) { this.shape(mono); return; }
     this.close();
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser cannot record audio here. Recording needs https or localhost.");
+    if (!navigator.mediaDevices?.getUserMedia) throw new UserError(ERROR_GUIDES.micUnsupported);
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: device ? { exact: device } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } } });
     } catch (e) {
       const n = (e as Error).name;
-      throw new Error(n === "NotAllowedError" ? "Microphone access is off for this site. Allow it in the browser's address bar, then try again."
-        : n === "NotFoundError" || n === "OverconstrainedError" ? "No microphone or audio input was found." : `The input could not be opened: ${(e as Error).message}`);
+      if (n === "NotAllowedError") throw new UserError(ERROR_GUIDES.micDenied, e);
+      if (n === "NotFoundError" || n === "OverconstrainedError") throw new UserError(ERROR_GUIDES.micMissing, e);
+      throw new UserError(ERROR_GUIDES.micOpen, e);
     }
     this.device = device;
     this.node = this.ctx.createMediaStreamSource(this.stream);

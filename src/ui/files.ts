@@ -2,11 +2,12 @@ import {
   abortable, cancelledError, checkProjectFileSize, isCancelled, portable, throwIfCancelled, unpack,
   type ProgressInfo,
 } from "../io/portable.ts";
+import { ERROR_GUIDES } from "../io/error-guidance.ts";
 import { inheritRender } from "../io/render-info.ts";
 import { SONGS } from "../songs/index.ts";
 import { finishSong, startGuide } from "./guide.ts";
 import { app } from "./app.ts";
-import { button, download, h, icon, pickFile, select, setLearnHook, toast } from "./dom.ts";
+import { button, download, h, icon, pickFile, select, setLearnHook, toast, toastError } from "./dom.ts";
 import { clipOf, demoProject, defaultSynth, newClip, newTrack } from "../core/project.ts";
 import { encodeWav } from "../io/wav.ts";
 import { EXPORT_FORMATS, MIME, encodeAudio, extOf } from "../io/audio.ts";
@@ -82,7 +83,7 @@ export async function openFile() {
     try {
       checkProjectFileSize(f.size, undefined, "import");
     } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "error");
+      toastError(e, ERROR_GUIDES.projectOpen);
       return;
     }
   }
@@ -90,7 +91,7 @@ export async function openFile() {
   try {
     buf = new Uint8Array(await f.arrayBuffer());
   } catch (e) {
-    toast(e instanceof Error ? e.message : String(e), "error");
+    toastError(e, ERROR_GUIDES.fileRead);
     return;
   }
   try {
@@ -132,7 +133,7 @@ export async function openFile() {
     }
   } catch (e) {
     if (isCancelled(e)) toast(IMPORT_CANCELLED);
-    else toast(e instanceof Error ? e.message : String(e), "error");
+    else toastError(e, ERROR_GUIDES.projectOpen);
   }
 }
 
@@ -151,7 +152,7 @@ export async function exportProject(): Promise<boolean> {
 
 export function fileMenu(): HTMLElement {
   const p = app.project;
-  const item = (label: string, f: () => void | Promise<void>, hint = "") => h("button", { class: "mi", onclick: async () => { close(); try { await f(); } catch (e) { toast(e instanceof Error ? e.message : String(e), "error"); } } }, h("span", null, label), h("span", { class: "muted xs" }, hint));
+  const item = (label: string, f: () => void | Promise<void>, hint = "") => h("button", { class: "mi", onclick: async () => { close(); try { await f(); } catch (e) { toastError(e, ERROR_GUIDES.exportProject); } } }, h("span", null, label), h("span", { class: "muted xs" }, hint));
   const menu = h("div", { class: "menu" },
     h("div", { class: "glabel" }, "Project"),
     item("New", () => { if (confirm("Start a new, empty project? Save first if you want to keep this one.")) app.setProject({ ...demoProject(), name: "Untitled", tracks: [] }); }),
@@ -243,7 +244,7 @@ export function settingsPanel(onClose: () => void): HTMLElement {
     recordingSection(),
     h("section", null, h("h3", null, "Screen"), screenWakeSection()),
     h("section", null, h("h3", null, "MIDI"),
-      !m.access ? button("Connect MIDI devices", async () => { await m.init(); if (m.error) toast(m.error, "error"); app.render(); }) : h("div", null,
+      !m.access ? button("Connect MIDI devices", async () => { await m.init(); if (m.error) toastError(m.error, ERROR_GUIDES.midi); app.render(); }) : h("div", null,
         h("div", { class: "glabel" }, "Inputs"),
         m.inputs.length ? h("ul", null, ...m.inputs.map((i) => h("li", null, i.name))) : h("p", { class: "muted sm" }, "No MIDI inputs found."),
         h("label", { class: "row" }, h("input", { type: "checkbox", checked: m.clockIn, onchange: (e: Event) => { m.clockIn = (e.target as HTMLInputElement).checked; } }), "Follow incoming MIDI clock (tempo, start, stop)"),
@@ -301,7 +302,7 @@ function recordingSection() {
       recPrefs.measured === null ? h("label", null, "Fine tune (ms) ", h("input", { type: "number", class: "num-in", min: -200, max: 200, value: String(recPrefs.offset), onchange: (e: Event) => { recPrefs.offset = Math.min(200, Math.max(-200, Number((e.target as HTMLInputElement).value) || 0)); saveRecPrefs(); } })) : null,
       button("Measure the delay", async () => {
         toast("Playing five short clicks. Hold the microphone near the speaker.");
-        try { toast(`Measured ${Math.round((await measureDelay()) * 1000)} ms`); } catch (e) { toast(e instanceof Error ? e.message : String(e), "error"); }
+        try { toast(`Measured ${Math.round((await measureDelay()) * 1000)} ms`); } catch (e) { toastError(e, ERROR_GUIDES.micMeasure); }
         app.render();
       }, { class: "sm" }),
       recPrefs.measured !== null ? button("Use the reported delay", () => { recPrefs.measured = null; saveRecPrefs(); app.render(); }, { class: "sm ghost" }) : null));

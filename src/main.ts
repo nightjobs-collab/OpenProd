@@ -12,7 +12,8 @@ import { app } from "./ui/app.ts";
 import { SONGS, run } from "./songs/index.ts";
 import { api } from "./api.ts";
 import { finishSong, guide, startGuide } from "./ui/guide.ts";
-import { button, h, paint, toast } from "./ui/dom.ts";
+import { ERROR_GUIDES } from "./io/error-guidance.ts";
+import { button, h, paint, toastError } from "./ui/dom.ts";
 import { introArm, needle, recordEl, ringText } from "./record.ts";
 import { attachEngine } from "./ui/viz.ts";
 import { bridge } from "./ui/files.ts";
@@ -127,7 +128,7 @@ async function start() {
       intro.classList.remove("dropping");
       intro.removeAttribute("aria-busy");
       startButton.disabled = false;
-      toast(`Audio could not start: ${e instanceof Error ? e.message : e}`, "error");
+      toastError(e, ERROR_GUIDES.audioStart);
       return;
     }
     // Check again after boot in case another tab saved a project during startup.

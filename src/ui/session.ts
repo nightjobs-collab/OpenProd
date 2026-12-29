@@ -1,6 +1,7 @@
 import { safeHue } from "./theme.ts";
 import { app } from "./app.ts";
-import { button, fader, h, icon, knob, peakDb, pickFile, toast } from "./dom.ts";
+import { ERROR_GUIDES } from "../io/error-guidance.ts";
+import { button, fader, h, icon, knob, peakDb, pickFile, toastError } from "./dom.ts";
 import { paintClip } from "./arrange.ts";
 import { meter } from "./mixer.ts";
 import { barLen } from "../core/time.ts";
@@ -164,7 +165,7 @@ async function loadLoop(t: Track, si: number) {
   if (!f) return;
   const id = uid("aud"), name = f.name.replace(/\.[^.]+$/, "");
   let buf: AudioBuffer;
-  try { buf = await app.addSample(f, id); } catch { toast("That file could not be read as audio", "error"); return; }
+  try { buf = await app.addSample(f, id); } catch (e) { toastError(e, ERROR_GUIDES.audioDecode); return; }
   // Take the tempo from the name, or assume a whole number of bars near the song's tempo.
   const said = Number(/(\d{2,3}(?:\.\d+)?)\s*bpm/i.exec(name)?.[1]), beats = buf.duration * (said >= 50 && said <= 220 ? said : app.project.bpm) / 60;
   const len = [4, 8, 16, 32, 64].reduce((a, b) => (Math.abs(Math.log(b / beats)) < Math.abs(Math.log(a / beats)) ? b : a));

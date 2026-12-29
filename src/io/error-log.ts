@@ -2,9 +2,9 @@
 
 export type ErrorSource = "toast" | "error" | "rejection";
 export type ErrorContext = { view: string; browser: string; version: string; audio: string };
-export type ErrorEntry = ErrorContext & { at: number; message: string; source: ErrorSource };
+export type ErrorEntry = ErrorContext & { at: number; message: string; source: ErrorSource; detail?: string };
 export type ErrorLog = {
-  add: (message: string, source: ErrorSource, context: ErrorContext) => ErrorEntry;
+  add: (message: string, source: ErrorSource, context: ErrorContext, detail?: string) => ErrorEntry;
   entries: () => ErrorEntry[];
   size: () => number;
   clear: () => void;
@@ -85,6 +85,7 @@ export function formatErrorReport(entries: ErrorEntry[], current?: ErrorContext,
       "",
       `${index + 1}. ${new Date(entry.at).toISOString()} [${entry.source}]`,
       `Message: ${entry.message}`,
+      ...(entry.detail ? [`Detail: ${entry.detail}`] : []),
       `App version: ${entry.version}`,
       `Browser: ${entry.browser}`,
       `View: ${entry.view}`,
@@ -99,11 +100,12 @@ export function createErrorLog(options: { limit?: number; now?: () => number } =
   const now = options.now ?? (() => Date.now());
   const entries: ErrorEntry[] = [];
   return {
-    add(message, source, context) {
+    add(message, source, context, detail) {
       const entry: ErrorEntry = {
         at: now(),
         message: scrubMessage(message),
         source,
+        ...(detail ? { detail: scrubMessage(detail) } : {}),
         view: context.view,
         browser: context.browser,
         version: context.version,
@@ -138,6 +140,6 @@ export function currentErrorContext(): ErrorContext {
   }
 }
 
-export function recordError(message: string, source: ErrorSource = "toast"): ErrorEntry {
-  return errorLog.add(message, source, currentErrorContext());
+export function recordError(message: string, source: ErrorSource = "toast", detail?: string): ErrorEntry {
+  return errorLog.add(message, source, currentErrorContext(), detail);
 }

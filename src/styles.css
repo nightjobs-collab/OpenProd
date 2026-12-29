@@ -340,6 +340,7 @@ body.learning [data-control] { outline: 2px dashed var(--warn); outline-offset: 
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.error { border-color: var(--bad); color: var(--bad); pointer-events: auto; }
 .toast-msg { min-width: 0; overflow-wrap: anywhere; }
+.toast-link, .guide-link { color: inherit; text-decoration: underline; white-space: nowrap; }
 .toast-close { pointer-events: auto; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
 .toast-close:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 

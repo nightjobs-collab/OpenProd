@@ -6,6 +6,19 @@
 - On iPhone and iPad, turn off silent mode (the switch on the side), or use headphones.
 - Check that the track is on and not muted by a solo on another track.
 
+## Audio will not start
+
+- Error messages say **Audio could not start** when the browser blocks the audio device. Allow audio for the site in the browser settings, then choose **Start the studio** again.
+- On iPhone and iPad, turn off silent mode, then try again.
+- If you use Bluetooth, disconnect and reconnect the device, then reload the page.
+
+## A file will not open or play
+
+- Audio files need a format this browser can decode. Use WAV, MP3, OGG or FLAC, then choose the file again.
+- Project files need to be exported from OpenProd as an `.openprod` file. A damaged or unrelated JSON file is refused and your current song stays unchanged.
+- Themes and workspaces are JSON files exported from OpenProd. Choose the matching export and try again.
+- If a project file says it is too large, remove long recordings or unused clips from the song, then export it again.
+
 ## Audio stopped after sleep or a device change
 
 - Look for the **Audio stopped** banner above the studio and choose **Resume**.
@@ -61,6 +74,30 @@ Open the gear, go to **Recording** and choose **Measure the delay**. Avoid Bluet
 
 Versilian library instruments stream from a public CDN the first time you load them. Check your connection, then try again. Once loaded they are cached and work offline.
 
+- If the VCSL catalog fails, check your connection and reload the sound browser.
+- For an SFZ instrument, keep the `.sfz` file and its sample folder together, then choose the folder that holds the `.sfz` file.
+
+## A plugin will not load
+
+- The address must start with `https://` and point to the plugin's `index.js`. Check the address, then choose **Try again**.
+- The site may be offline or unreachable. Check your connection and try again.
+- OpenProd runs Web Audio Modules 2 plugins. VST, AU and AAX files cannot run in the browser.
+- If plugin trust cannot be saved, allow site storage or free some space, then trust the plugin again.
+
+## Work together will not connect
+
+- Both computers need a direct connection. Some office, school and public networks block it. Use another network or a phone hotspot, then make a new invite.
+- Keep both browser windows open while you connect. If the host closed the page, ask them to make a new invite.
+- If a reply does not fit the invite, it may be from another invite or cut off. Make a new invite and paste the whole reply.
+- Each computer must use the same app version. Reload the page on both computers, then try again.
+
+## A DJ track will not import or play
+
+- Use a track up to 128 MiB in a format this browser can decode. Convert it to WAV, MP3, OGG or FLAC, then import it again.
+- Rekordbox collections must be XML files up to 4 MiB. Export the collection again from Rekordbox and choose the new file.
+- If a library track says its audio is missing, import the original file again.
+- If analysis fails, convert the track to WAV or MP3 and choose **Reanalyze**.
+
 ## The USB export downloads a zip instead of writing to the drive
 
 Writing straight to a drive needs the File System Access API, which Chrome and Edge have. In other browsers, unzip the download onto the stick. The layout is the same.
@@ -86,6 +123,13 @@ OPENPROD_CHROME="/path/to/chrome" npx openprod render night-drive
 - The clip says **clipped** on the timeline. Red bands in the waveform editor show the clipped moments, and a warning after recording gives the time range.
 - Lower the input level and record the take again. Turning down the clip gain does not repair clipping that is already in the recording.
 - If the browser asks before you close or reload, stay on the page and finish the take or save first. The prompt appears only while a take is recording or after a save fails.
+
+## A backup will not open or restore
+
+- Choose a backup file exported from OpenProd with the `.openprod-backup` extension. Other zip files and damaged files are refused.
+- A backup made by a different OpenProd version cannot be restored. Use a backup from the same version.
+- If restore says an audio file is missing, make a new backup with audio included, then try again.
+- If storage is full, free some space or allow site storage, then restore the backup again.
 
 ## Save failed or storage is almost full
 
@@ -114,8 +158,8 @@ Your projects, DJ library and settings live in the browser. To move or keep all 
 
 ## An unexpected error appeared
 
-- Read the message at the bottom. Error messages stay until you select **Dismiss**.
-- Choose **Error log** in the folder menu or in the gear settings. It keeps the last 20 errors in this tab with the time, view, browser, app version and audio state.
+- Read the message at the bottom. Error messages say what failed, the likely cause and one action. When a matching section exists, choose **Troubleshooting** in the message to open it. Error messages stay until you select **Dismiss**.
+- Choose **Error log** in the folder menu or in the gear settings. It keeps the last 20 errors in this tab with the time, view, browser, app version, audio state and technical detail.
 - Choose **Copy report** to copy a text report for an issue. Choose **Clear** to empty the log.
 - The report does not include song content, lyrics, recordings or file paths. File paths and local data links are replaced with short tags.
 - The log stays in this tab until you clear it or reload the page.

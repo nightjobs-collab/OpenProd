@@ -4,7 +4,8 @@ import type { Project } from "../core/project.ts";
 import { generate, genres, validRecipe, type Recipe, type Form } from "../songs/generate.ts";
 import { encodeWav } from "../io/wav.ts";
 import { app } from "./app.ts";
-import { h, button, select, download } from "./dom.ts";
+import { ERROR_GUIDES, errorText } from "../io/error-guidance.ts";
+import { h, button, select, download, setErrorText } from "./dom.ts";
 
 const bankKey="openprod-recipes-v1";
 const keys=["C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B"];
@@ -74,7 +75,7 @@ export function generator(create:(p:Project,form:Form)=>void){
   const custom=new Map<string,Recipe>();
   try{
     for(const [k,r] of JSON.parse(localStorage.getItem(bankKey)??"[]"))if(typeof k==="string" && validRecipe(r)) custom.set(k,r);
-  }catch{status.textContent="Could not read saved genres.";}
+  }catch{status.textContent=errorText(ERROR_GUIDES.generatorRead);}
   const genre=choose(Object.keys(genres));
   for(const k of custom.keys())genre.append(h("option",{value:k},k));
   function setRecipe(r:Recipe){
@@ -131,7 +132,7 @@ export function generator(create:(p:Project,form:Form)=>void){
           try{
             await saveGenerated(title,new Blob([wav.slice()],{type:"audio/wav"}));
             if(rev===revision)status.textContent="Saved in Samples → Generated.";
-          }catch{if(rev===revision)status.textContent="Could not save. Check device storage or download WAV.";}
+          }catch{if(rev===revision)status.textContent=errorText(ERROR_GUIDES.generatorSave);}
           return;
         }
         download(title.replace(/[^a-zA-Z0-9 _-]/g,"_")+".wav",wav,"audio/wav");
@@ -145,7 +146,7 @@ export function generator(create:(p:Project,form:Form)=>void){
         source.connect(gain).connect(app.ctx.destination);source.start();listen.textContent="Stop preview";
       }
       status.textContent=(hit?"Single hit · ":"4 bars · ")+buf.duration.toFixed(2)+" s · "+p.bpm+" BPM";
-    }catch(e){status.textContent=e instanceof Error?e.message:"Could not render.";}
+    }catch(e){setErrorText(status, e, ERROR_GUIDES.generatorCreate);}
     finally{listen.disabled=save.disabled=library.disabled=false;}
   }
   const store=button("Save genre",()=>{
@@ -153,7 +154,7 @@ export function generator(create:(p:Project,form:Form)=>void){
     if(!k || Object.hasOwn(genres,k) || custom.has(k)){status.textContent="Choose a new genre name.";return;}
     if(!validRecipe(r)){status.textContent="Check the settings and select a kick.";return;}
     try{localStorage.setItem(bankKey,JSON.stringify([...custom,[k,r]]));}
-    catch{status.textContent="Could not save this genre on this device.";return;}
+    catch{status.textContent=errorText(ERROR_GUIDES.generatorGenre);return;}
     custom.set(k,r);genre.append(h("option",{value:k},k));genre.value=k;status.textContent="Saved on this device.";
   });
   dialog.append(h("div",{class:"song-line"},h("h2",null,"Generate music"),button("Close",()=>dialog.close())),
@@ -166,7 +167,7 @@ export function generator(create:(p:Project,form:Form)=>void){
     h("div",{class:"song-line"},listen,save,library),status,
     button("Create new project",()=>{
       try {const p=run();stop();create(p,form.value as Form);dialog.close();}
-      catch(e){status.textContent=e instanceof Error?e.message:"Could not save.";}
+      catch(e){setErrorText(status, e, ERROR_GUIDES.generatorCreate);}
     },{class:"primary"}));
   dialog.onclose=()=>{invalidate();dialog.remove();};
   document.body.append(dialog);dialog.showModal();

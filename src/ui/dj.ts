@@ -3,8 +3,9 @@ import { mediaInfo } from "../dj/metadata.ts";
 import { keyName } from "../dj/analysis.ts";
 import { bassTrade, nextPhrase } from "../dj/transition.ts";
 import { readRender, importedKey } from "../io/render-info.ts";
+import { ERROR_GUIDES } from "../io/error-guidance.ts";
 import { app } from "./app.ts";
-import { button, download, fader, fit, h, icon, knob, live, paint, peakDb, pickFile, select, toast } from "./dom.ts";
+import { button, download, fader, fit, h, icon, knob, live, paint, peakDb, pickFile, select, setErrorText, toast, toastError } from "./dom.ts";
 import { ask } from "./menu.ts";
 import { meter } from "./mixer.ts";
 import { DECKS, DECK_FX, Deck, crossfade, type DeckEq } from "../dj/deck.ts";
@@ -73,7 +74,7 @@ async function setup() {
 
 // Two or four decks. The extra two cost no processing until somebody asks for them.
 function useDecks(n: 2 | 4) {
-  if (dj.decks.slice(n).some((d) => d.playing)) return toast("Stop decks C and D first", "error");
+  if (dj.decks.slice(n).some((d) => d.playing)) return toastError(undefined, ERROR_GUIDES.djDecks);
   while (dj.made.length < n) {
     const d = new Deck(app.ctx, app.engine.djBus, djOut.cue, dj.made.length);
     d.onUpdate = refresh;
@@ -308,7 +309,7 @@ async function importBatch(files: File[], quiet: boolean): Promise<Map<string, D
   const audio = files.filter((f) => /^audio\//.test(f.type) || AUDIO_EXT.test(f.name));
   let n = 0, failed = 0;
   for (const f of audio) {
-    if(!f.size || f.size>128*1024*1024) { failed++; toast("Choose a nonempty audio file up to 128 MiB.", "error"); continue; }
+    if(!f.size || f.size>128*1024*1024) { failed++; toastError(`${f.name}: ${f.size} bytes`, ERROR_GUIDES.djFileSize); continue; }
     await waitForPause();
     dj.busy = `Analysing ${++n} of ${audio.length}: ${f.name}`;
     app.render();
@@ -350,12 +351,12 @@ async function importBatch(files: File[], quiet: boolean): Promise<Map<string, D
       byName.set(path, t);
     } catch (e) {
       failed++;
-      toast(`Could not read ${f.name}: ${e instanceof Error ? e.message : e}`, "error");
+      toastError(`${f.name}: ${e instanceof Error ? e.message : e}`, ERROR_GUIDES.djFileRead);
     }
   }
   dj.busy = "";
   app.render();
-  if (!quiet) toast(failed ? `Library updated. ${failed} file${failed > 1 ? "s" : ""} could not be read.` : "Library updated");
+  if (!quiet) toast(failed ? `Library updated. ${failed} file${failed > 1 ? "s" : ""} could not be read. The files may be damaged or use an unsupported format. Convert them to WAV, MP3, OGG or FLAC and import them again.` : "Library updated");
   return byName;
 }
 
@@ -379,7 +380,7 @@ async function importFolder(files?: File[]) {
   if (!files?.length) return;
   let scan;
   try { scan = await scanFiles(files); }
-  catch { toast("Cannot read this collection. Check file size and format.", "error"); return; }
+  catch (e) { toastError(e, ERROR_GUIDES.djCollectionRead); return; }
   const byName = await importFiles(scan.audio, true);
   let lists = 0;
   for (const p of scan.playlists) {
@@ -407,7 +408,7 @@ async function importFolder(files?: File[]) {
 
 async function exportUsb() {
   const all = dj.tracks;
-  if (!all.length) return toast("The library is empty", "error");
+  if (!all.length) return toastError(undefined, ERROR_GUIDES.djLibraryEmpty);
   try {
     if (canPickFolder()) {
       const dir = await pickFolder("readwrite");
@@ -422,7 +423,7 @@ async function exportUsb() {
       toast("Unzip this onto the root of your USB drive");
     }
   } catch (e) {
-    if (!(e instanceof DOMException && e.name === "AbortError")) toast(`Export failed: ${e instanceof Error ? e.message : e}`, "error");
+    if (!(e instanceof DOMException && e.name === "AbortError")) toastError(e, ERROR_GUIDES.djExportFailed);
   }
   dj.busy = ""; app.render();
 }
@@ -446,7 +447,7 @@ async function addToPlaylist(p: Playlist, ids: string[]) {
 
 async function loadToDeck(t: DjTrack, i: number) {
   const blob = await library.audio(t.id);
-  if (!blob) return toast("The audio for this track is missing. Import it again.", "error");
+  if (!blob) return toastError(undefined, ERROR_GUIDES.djTrackMissing);
   const buf = await decodeFile(app.ctx, await blob.arrayBuffer(), t.file);
   if (!dj.waves.has(t.id)) {
     const cached=await library.audio("wave:"+t.id);
@@ -546,14 +547,14 @@ function syncTick() {
 // Starts the other deck on the next phrase of the playing one, then blends over the chosen bars with a bass swap.
 function startAutomix(targetBeat?: number) {
   if (dj.automix) return;
-  if (djOut.hardware) return toast("Auto mix needs OpenProd to do the mixing. Choose Mix on screen in the headphone setup.", "error");
+  if (djOut.hardware) return toastError(undefined, ERROR_GUIDES.djAutomixHardware);
   const on = dj.decks.filter((d) => d.playing && d.track), from = on.find((d) => d.index === dj.master) ?? on[0];
   const loaded = dj.decks.filter((d) => d !== from && d.track);
-  if (!from || !loaded.length) return toast("Auto mix needs one deck playing and a track on another deck", "error");
+  if (!from || !loaded.length) return toastError(undefined, ERROR_GUIDES.djAutomixDecks);
   // It moves the crossfader, so the decks have to be on opposite sides of it.
   const across = loaded.filter((d) => d.side !== "center" && from.side !== "center" && d.side !== from.side);
   const to = across.find((d) => !d.playing) ?? across[0];
-  if (!to) return toast("Auto mix needs the two decks on opposite sides of the crossfader, A and B", "error");
+  if (!to) return toastError(undefined, ERROR_GUIDES.djAutomixSides);
   if (to.playing) to.pause();
   to.seek(to.cuePoint);
   to.syncLock = true;
@@ -574,7 +575,7 @@ async function toggleRecord() {
     app.render();
     return;
   }
-  if (djOut.hardware) return toast("The mix happens on your mixer. Record its output on an audio track.", "error");
+  if (djOut.hardware) return toastError(undefined, ERROR_GUIDES.djRecordHardware);
   dj.rec = new Recorder(app.ctx, app.engine.master.out);
   await dj.rec.start();
   app.render();
@@ -982,7 +983,7 @@ function libraryView(): HTMLElement {
         try {
           if(f.size>4194304) throw Error();
           rows = fromRekordboxXml(await f.text());
-        } catch { toast("Choose a valid rekordbox collection up to 4 MiB.", "error");return; }
+        } catch (e) { toastError(e, ERROR_GUIDES.djRekordboxRead); return; }
         let n = 0;
         for (const [t,r] of matchCollection(dj.tracks,rows)) {
           applyImport(t,r);
@@ -1190,7 +1191,7 @@ function trackDetails(t:DjTrack) {
       next.bpm=bpm.valueAsNumber;next.firstBeat=start.valueAsNumber;next.gridSource="manual";delete next.grid;delete next.average;
     }
     try { await library.put(next); Object.assign(t,next); dialog.close();app.render(); }
-    catch {note.textContent="Could not save corrections.";}
+    catch (e) { setErrorText(note, e, ERROR_GUIDES.djCorrectionSave); }
   },{class:"primary"});
   const redo=button("Reanalyze",async()=>{
     if(busy()){note.textContent="Pause the decks before analysis.";return;}
@@ -1211,7 +1212,7 @@ function trackDetails(t:DjTrack) {
       await rememberWave(t.id,r.wf);
       await library.put(next);Object.assign(t,next);
       dialog.close();app.render();trackDetails(t);
-    } catch {note.textContent="Analysis failed. Check the local file.";}
+    } catch (e) { setErrorText(note, e, ERROR_GUIDES.djAnalyze); }
     finally {redo.disabled=save.disabled=false;}
   });
   const art=m?.cover && ["image/png","image/jpeg"].includes(m.cover.type) ? URL.createObjectURL(m.cover) : "";
@@ -1240,7 +1241,7 @@ function trackDetails(t:DjTrack) {
           parts.push(cues.map(c=>c.sec+" s"+(c.end?" to "+c.end+" s":"")).join(", ")||"No cues");
         }
         preview.textContent=parts.join(" / ")||"No access granted";
-      } catch {preview.textContent="Read unavailable. Check permissions or session quota.";}
+      } catch (e) { setErrorText(preview, e, ERROR_GUIDES.djPreviewRead); }
     }), button("Disconnect",()=>{session.disconnect();dialog.close();})),preview);
   const dialog=h("dialog",{class:"track-info","aria-label":"Track details"},
     h("div",{class:"bench-line"},art?h("img",{src:art,alt:"Embedded cover",width:72,height:72}):h("small",null,"No artwork"),

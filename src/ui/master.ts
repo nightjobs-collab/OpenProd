@@ -1,6 +1,7 @@
 import { inheritRender, readRender, renders } from "../io/render-info.ts";
 import { app } from "./app.ts";
-import { button, download, h, icon, knob, pickFile, select, toast } from "./dom.ts";
+import { ERROR_GUIDES } from "../io/error-guidance.ts";
+import { button, download, h, icon, knob, pickFile, select, toast, toastError } from "./dom.ts";
 import { EXPORT_FORMATS, MIME, decodeFile, encodeAudio, extOf, type ExportFormat } from "../io/audio.ts";
 import { addBufferToLibrary } from "./dj.ts";
 import { needle } from "../record.ts";
@@ -45,7 +46,7 @@ async function run() {
   w.onmessage = (e) => {
     w.terminate();
     st.busy = false;
-    if (e.data.error) { toast(e.data.error, "error"); app.render(); return; }
+    if (e.data.error) { toastError(e.data.error, ERROR_GUIDES.masterRun); app.render(); return; }
     const out: Float32Array[] = e.data.out;
     const b = app.ctx.createBuffer(2, out[0].length, sr);
     b.copyToChannel(out[0] as Float32Array<ArrayBuffer>, 0); b.copyToChannel(out[1] as Float32Array<ArrayBuffer>, 1);
@@ -79,8 +80,8 @@ export function masterView(): HTMLElement {
     z.addEventListener("drop", (e) => { e.preventDefault(); z.classList.remove("drop"); const f = e.dataTransfer?.files[0]; if (f) onFile(f); });
     return z;
   };
-  const setMix = async (f: File) => { try { st.mix = await decode(f); st.mixName = f.name; st.out = null; st.report = null; app.render(); } catch { toast("Could not decode that file", "error"); } };
-  const setRef = async (f: File) => { try { st.ref = await decode(f); st.refName = f.name; app.render(); } catch { toast("Could not decode that file", "error"); } };
+  const setMix = async (f: File) => { try { st.mix = await decode(f); st.mixName = f.name; st.out = null; st.report = null; app.render(); } catch (e) { toastError(e, ERROR_GUIDES.audioDecode); } };
+  const setRef = async (f: File) => { try { st.ref = await decode(f); st.refName = f.name; app.render(); } catch (e) { toastError(e, ERROR_GUIDES.audioDecode); } };
 
   return h("div", { class: "view-master" },
     h("div", { class: "master-in" },

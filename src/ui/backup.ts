@@ -5,16 +5,18 @@ import {
   type BackupAudio, type BackupFile, type BackupManifest, type ExistingDevice, type RestorePreview,
 } from "../io/backup.ts";
 import { applyBackup, audioStats, captureBackup, existingDevice } from "../io/device-backup.ts";
+import { ERROR_GUIDES, UserError } from "../io/error-guidance.ts";
 import { app } from "./app.ts";
-import { button, download, h, icon, pickFile, toast } from "./dom.ts";
+import { button, download, h, icon, pickFile, setErrorText, toast, toastError } from "./dom.ts";
 
 // Only pending edits need a save before a backup or restore. An unchanged song keeps its old save time,
 // so a newer copy in a backup can still replace an older one on this device.
-async function keepCurrent() {
-  if (app.status === "Save failed") throw new Error("Save failed. Export this project before restoring a backup.");
-  if (app.status === "Edited" && !app.save(true)) throw new Error("Save failed. Export this project before restoring a backup.");
+async function keepCurrent(next: "back up this device" | "restore a backup") {
+  const guide = { ...ERROR_GUIDES.saveCurrent, action: `Export this project before you ${next}` };
+  if (app.status === "Save failed") throw new UserError(guide);
+  if (app.status === "Edited" && !app.save(true)) throw new UserError(guide);
   try { await saved(); } catch { /* the status below says whether the save failed */ }
-  if (app.status === "Save failed") throw new Error("Save failed. Export this project before restoring a backup.");
+  if (app.status === "Save failed") throw new UserError(guide);
 }
 
 export function openBackupDialog() {
@@ -27,7 +29,7 @@ export function openBackupDialog() {
     status.className = "";
     status.textContent = "Saving the current song...";
     try {
-      await keepCurrent();
+      await keepCurrent("back up this device");
       status.textContent = "Collecting songs, library and settings...";
       const { manifest, files } = await captureBackup({ includeAudio: include.checked });
       status.textContent = "Packing backup...";
@@ -39,7 +41,7 @@ export function openBackupDialog() {
       go.textContent = "Back up again";
     } catch (e) {
       status.className = "bad";
-      status.textContent = e instanceof Error ? e.message : String(e);
+      setErrorText(status, e, ERROR_GUIDES.backupSave);
     } finally {
       go.disabled = false;
     }
@@ -55,7 +57,7 @@ export function openBackupDialog() {
   );
   void audioStats().then(({ count, bytes }) => {
     audioInfo.textContent = count ? `${count} file${count === 1 ? "" : "s"}, ${formatSize(bytes)} in local audio.` : "No local audio is stored.";
-  }, () => { audioInfo.textContent = "Local audio size is unavailable."; });
+  }, () => { audioInfo.textContent = "Could not measure local audio size. The browser did not report it. The backup still works."; });
   dialog.onclose = () => dialog.remove();
   document.body.append(dialog);
   dialog.showModal();
@@ -156,18 +158,18 @@ export async function openRestoreBackup() {
   if (!file) return;
   let loaded: BackupFile;
   try {
-    await keepCurrent();
+    await keepCurrent("restore a backup");
     toast("Reading backup...");
     loaded = await unpackBackup(new Uint8Array(await file.arrayBuffer()));
   } catch (e) {
-    toast(e instanceof Error ? e.message : String(e), "error");
+    toastError(e, ERROR_GUIDES.backupRead);
     return;
   }
   let existing: ExistingDevice;
   try {
     existing = await existingDevice();
   } catch (e) {
-    toast(e instanceof Error ? e.message : String(e), "error");
+    toastError(e, ERROR_GUIDES.backupDevice);
     return;
   }
   const { manifest, files } = loaded;
@@ -189,7 +191,7 @@ export async function openRestoreBackup() {
       setTimeout(() => location.reload(), 300);
     } catch (e) {
       status.className = "bad";
-      status.textContent = e instanceof Error ? e.message : String(e);
+      setErrorText(status, e, ERROR_GUIDES.backupRestore);
       restore.disabled = !hasRestoreChanges(restorePreview(manifest, existing, { overwriteNewer }));
       choiceHost.querySelectorAll("input").forEach((input) => { input.disabled = false; });
     }

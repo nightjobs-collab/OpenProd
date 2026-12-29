@@ -1,7 +1,9 @@
 import { PluginHost, type Slot } from "../core/plugins.ts";
 import { newTrack, uid, type PluginRef, type Track } from "../core/project.ts";
 import { app } from "./app.ts";
-import { button, h, icon, toast } from "./dom.ts";
+import { ERROR_GUIDES, errorText } from "../io/error-guidance.ts";
+import { recordError } from "../io/error-log.ts";
+import { button, guideLink, h, icon, setErrorText, toast, toastError } from "./dom.ts";
 import { distrustPlugin, isPluginTrusted, pluginSource, trustPlugin, trustedPlugins } from "../io/plugin-trust.ts";
 
 // Plugins are programs from other websites, and a program that runs here can read and change everything OpenProd
@@ -52,6 +54,8 @@ export function pluginPanel(t: Track, id: string, ref: PluginRef, instrument = f
   return h("section", { class: "device plugin-device", style: `--hue:${t.hue}` }, h("header", null, h("span", null, icon("plugin"), " ", ref.name)), h("div", { class: "dbody" }, body));
 }
 
+const reportedPluginErrors = new WeakSet<object>();
+
 function pluginBody(t: Track, id: string, ref: PluginRef, s?: Slot): HTMLElement {
   if (!app.pluginsEnabled) {
     return h("div", { class: "stack plugin-ask" },
@@ -66,11 +70,17 @@ function pluginBody(t: Track, id: string, ref: PluginRef, s?: Slot): HTMLElement
       h("p", { class: "muted sm" }, "This song uses a plugin from this address. A plugin can read and change everything OpenProd keeps in this browser. Turn it on only if you trust this plugin. Until then the sound passes by it."),
       h("code", { class: "plugin-url" }, ref.url),
       source ? button("Trust this plugin and turn it on", () => {
-        if (!trustPlugin(ref.url)) { toast("Could not save plugin trust on this device.", "error"); return; }
+        if (!trustPlugin(ref.url)) { toastError(undefined, ERROR_GUIDES.pluginTrustSave); return; }
         app.changed({ rebuild: true });
-      }, { class: "sm" }) : h("p", { class: "muted sm" }, "This plugin address is not valid."));
+      }, { class: "sm" }) : h("p", { class: "muted sm" }, "That plugin address is not valid. It must start with https:// and point to index.js. Paste the full address and try again."));
   }
-  if (s?.error) return h("div", { class: "stack plugin-ask" }, h("strong", null, `${ref.name} did not load`), h("p", { class: "muted sm" }, s.error), button("Try again", () => { app.engine.plugins!.remove(id); app.changed({ rebuild: t }); }, { class: "sm" }));
+  if (s?.error) {
+    if (!reportedPluginErrors.has(s)) {
+      reportedPluginErrors.add(s);
+      recordError(errorText(ERROR_GUIDES.pluginLoad), "toast", s.error);
+    }
+    return h("div", { class: "stack plugin-ask" }, h("strong", null, `${ref.name} did not load`), h("p", { class: "muted sm" }, errorText(ERROR_GUIDES.pluginLoad), " ", guideLink("a-plugin-will-not-load")), button("Try again", () => { app.engine.plugins!.remove(id); app.changed({ rebuild: t }); }, { class: "sm" }));
+  }
   if (!s?.wam) return h("p", { class: "muted sm" }, `Loading ${ref.name} from ${host(ref.url)}...`);
   return gui(s);
 }
@@ -109,13 +119,13 @@ export function pluginDialog() {
   const url = h("input", { type: "url", placeholder: "https://example.com/plugin/index.js", "aria-label": "Address of the plugin" }), kind = h("select", { class: "sel", "aria-label": "Kind" }, h("option", { value: "fx" }, "Effect"), h("option", { value: "inst" }, "Instrument"));
   const say = h("p", { role: "alert" }), d = h("dialog", { class: "song-dialog plugin-dialog", "aria-label": "Plugins" });
   const add = (k: Known) => {
-    if (!k.instrument && !app.track) { say.textContent = "Select a track first."; return; }
+    if (!k.instrument && !app.track) { say.textContent = "No track is selected. Select a track before you add this effect."; return; }
     if (!isPluginTrusted(k.url)) {
-      if (!pluginSource(k.url)) { say.textContent = "That plugin address is not valid."; return; }
+      if (!pluginSource(k.url)) { say.textContent = "That plugin address is not valid. It must start with https:// and point to index.js. Paste the full address and try again."; return; }
       say.replaceChildren(h("span", null, "A plugin is a program from another website. It can read and change everything OpenProd keeps in this browser. Add it only if you trust this exact address. "),
         h("code", { class: "plugin-url" }, pluginSource(k.url)), " ",
         button(`Trust this plugin and add ${k.name}`, () => {
-          if (!trustPlugin(k.url)) { say.textContent = "Could not save plugin trust on this device."; return; }
+          if (!trustPlugin(k.url)) { setErrorText(say, undefined, ERROR_GUIDES.pluginTrustSave); return; }
           add(k);
         }, { class: "sm primary" }));
       return;
@@ -126,7 +136,7 @@ export function pluginDialog() {
   };
   const go = async () => {
     const v = url.value.trim();
-    if (!/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)/.test(v)) { say.textContent = "Paste the full address of the plugin's index.js. It starts with https://"; return; }
+    if (!/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)/.test(v)) { say.textContent = "That plugin address is not valid. Paste the full https:// address of the plugin's index.js and try again."; return; }
     add({ url: v, name: decodeURIComponent(v.replace(/\/[^/]*$/, "").split("/").pop() || "Plugin"), instrument: kind.value === "inst" });
   };
   url.onkeydown = (e) => { if (e.key === "Enter") void go(); };
@@ -139,7 +149,7 @@ export function pluginDialog() {
     h("h3", null, "Free ones to try"), h("div", { class: "plug-list" }, ...EXAMPLES.map((k) => row(k, k.about))),
     h("h3", null, "From an address"), h("div", { class: "song-line" }, url, kind, button("Add", go, { class: "primary" })),
     trusted.length ? h("details", null, h("summary", null, "Plugins you trust"), ...trusted.map((source) => h("div", { class: "song-line" }, h("code", { class: "plugin-url" }, source), button("Stop trusting", (e) => {
-      if (!distrustPlugin(source)) { toast("Could not remove plugin trust on this device.", "error"); return; }
+      if (!distrustPlugin(source)) { toastError(undefined, ERROR_GUIDES.pluginTrustRemove); return; }
       (e.currentTarget as HTMLElement).closest(".song-line")?.remove();
       app.engine.plugins?.prune(new Set());
       app.changed({ rebuild: true });

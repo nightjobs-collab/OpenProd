@@ -1,6 +1,7 @@
 import { generator } from "./generator.ts";
 import { demoProject, type Project } from "../core/project.ts";
 import { deleteSong, openBook, readBook, saveError, writeSong } from "../io/songs.ts";
+import { ERROR_GUIDES, errorText } from "../io/error-guidance.ts";
 import { forget, versions, type Version } from "../io/history.ts";
 import { elapsed, formatSize, freeSpace } from "../io/save-health.ts";
 import { app } from "./app.ts";
@@ -20,7 +21,7 @@ export function songBar() {
 
 function saveHealthText() {
   if (app.status === "Save failed") {
-    return app.lastSaveAt ? `Save failed. Last saved ${elapsed(Date.now(), app.lastSaveAt)}.` : "Save failed. Not saved on this device.";
+    return app.lastSaveAt ? `Save failed. Last saved ${elapsed(Date.now(), app.lastSaveAt)}. Export your project to keep a copy.` : "Save failed. Not saved on this device. Export your project to keep a copy.";
   }
   if (app.status === "Edited") {
     return app.lastSaveAt ? `Saving soon. Last saved ${elapsed(Date.now(), app.lastSaveAt)}.` : "Not saved yet.";
@@ -45,9 +46,9 @@ function songs(rename = false) {
   const showVersions = () => {
     versionHealth.classList.toggle("bad", versionFailed || !app.historyOk);
     if (!app.historyOk) {
-      versionHealth.textContent = lastVersions?.[0] ? `History failed. Last version ${elapsed(Date.now(), lastVersions[0].at)}.` : "History failed. Earlier versions are not being saved.";
+      versionHealth.textContent = lastVersions?.[0] ? `History failed. Last version ${elapsed(Date.now(), lastVersions[0].at)}. Export your project to keep a copy.` : "History failed. Earlier versions are not being saved. Export your project to keep a copy.";
     } else if (versionFailed) {
-      versionHealth.textContent = "History failed. Earlier versions could not be read.";
+      versionHealth.textContent = "History failed. Earlier versions could not be read. Export your project to keep a copy.";
     } else if (!app.songId) {
       versionHealth.textContent = "No song yet.";
     } else if (lastVersions) {
@@ -82,7 +83,7 @@ function songs(rename = false) {
     try { await fn(); } catch (e) { message.textContent = e instanceof Error ? e.message : saveError; showSave(); }
   });
   const title = () => {
-    if (!name.value.trim()) throw new Error("Give your song a name.");
+    if (!name.value.trim()) throw new Error("The song name is empty. A song needs a name. Type a name and save again.");
     return name.value.trim();
   };
   const keep = () => {
@@ -178,8 +179,8 @@ function songs(rename = false) {
     showSpace();
   }, () => showSpace());
   // Another tab may have saved something since.
-  void openBook().then(refresh, () => { message.textContent = "Song storage unavailable. Export to keep a copy."; });
-  try { refresh(); } catch { message.textContent = "Song storage unavailable. Export to keep a copy."; }
+  void openBook().then(refresh, () => { message.textContent = errorText(ERROR_GUIDES.songStorage); });
+  try { refresh(); } catch { message.textContent = errorText(ERROR_GUIDES.songStorage); }
   dialog.onclose = () => { stopHealth(); dialog.remove(); };
   document.body.append(dialog);
   dialog.showModal();

@@ -1,5 +1,6 @@
+import { ERROR_GUIDES } from "../io/error-guidance.ts";
 import { app } from "./app.ts";
-import { button, download, h, icon, pickFile, select, toast } from "./dom.ts";
+import { button, download, h, icon, pickFile, select, toast, toastError } from "./dom.ts";
 import { COLOR_GROUPS, PRESETS, a11y, applyA11y, applyTheme, sanitize, theme, type A11y, type Theme } from "./theme.ts";
 
 // Appearance panel: pick a preset, then change anything. Changes apply live.
@@ -63,7 +64,7 @@ export function themePanel(close: () => void): HTMLElement {
         button("Import theme", async () => {
           const [f] = await pickFile(".json,application/json");
           if (!f) return;
-          try { applyTheme(sanitize(JSON.parse(await f.text()))); app.render(); toast("Theme loaded"); } catch { toast("That file is not a theme", "error"); }
+          try { applyTheme(sanitize(JSON.parse(await f.text()))); app.render(); toast("Theme loaded"); } catch (e) { toastError(e, ERROR_GUIDES.themeImport); }
         }, { class: "sm" }),
         button(`Reset to ${PRESETS[0].name}`, () => { applyTheme(structuredClone(PRESETS[0])); app.render(); }, { class: "sm ghost" }),
         h("span", { class: "muted xs grow" }, "Themes are saved in this browser. Export one to share it."),

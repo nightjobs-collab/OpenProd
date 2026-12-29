@@ -1,7 +1,8 @@
 import { Synth } from "../core/instruments.ts";
 import { safeHue } from "./theme.ts";
 import { app } from "./app.ts";
-import { button, fmtNum, peakDb, type IconName, h, icon, knob, pickFile, select, toast } from "./dom.ts";
+import { ERROR_GUIDES } from "../io/error-guidance.ts";
+import { button, fmtNum, peakDb, type IconName, h, icon, knob, pickFile, select, toast, toastError } from "./dom.ts";
 import { FX_ABOUT, FX_DEFAULTS, FX_LABEL, FX_PARAM, FX_RANGES } from "../core/fx-spec.ts";
 import { ampShape, compCurve, eqCurve, filterCurve, filterShape } from "./curves.ts";
 import { AudioIn } from "../io/input.ts";
@@ -76,7 +77,7 @@ function instrumentPanel(t: Track, big = false): HTMLElement {
       ins.params.kit = kit.name;
       app.changed({ rebuild: t });
       const r = await app.ensureSamples(undefined, (d, n) => { if (n > 3 && d === n) toast(`${kit.name} ready`); });
-      if (r.failed) toast(`${r.failed} samples could not be loaded`, "error");
+      if (r.failed) toastError(undefined, ERROR_GUIDES.samplesLoad(r.failed));
       app.changed({ rebuild: t });
     }, "xs");
     return panel("Drum machine", t.hue, [
@@ -88,7 +89,7 @@ function instrumentPanel(t: Track, big = false): HTMLElement {
             const [f] = await pickFile("audio/*");
             if (!f) return;
             const sid = uid("s");
-            try { await app.addSample(f, sid); } catch { toast("Could not decode that audio file", "error"); return; }
+            try { await app.addSample(f, sid); } catch (e) { toastError(e, ERROR_GUIDES.audioDecode); return; }
             app.checkpoint(); pad.sample = sid; pad.name = f.name.replace(/\.[^.]+$/, "").slice(0, 8).toLowerCase() || pad.name;
             app.changed({ rebuild: t });
           }, { class: "xs ghost", title: "Replace this pad with an audio sample" }),
@@ -125,7 +126,7 @@ function instrumentPanel(t: Track, big = false): HTMLElement {
         const [f] = await pickFile("audio/*");
         if (!f) return;
         const sid = uid("s");
-        try { await app.addSample(f, sid); } catch { toast("Could not decode that audio file", "error"); return; }
+        try { await app.addSample(f, sid); } catch (e) { toastError(e, ERROR_GUIDES.audioDecode); return; }
         app.checkpoint(); p.sample = sid; app.changed({ rebuild: t });
       }), h("span", { class: "muted sm" }, "Plays chromatically from the root note. Drop files here too.")),
       group("Play", knob({ label: "Root", value: p.root, min: 24, max: 96, step: 1, fmt: noteName, onInput: (v) => { p.root = v; app.changed({ render: false }); } }),
@@ -142,7 +143,7 @@ function instrumentPanel(t: Track, big = false): HTMLElement {
   return panel("MIDI out", t.hue, [
     group("Destination",
       outs.length ? select(p.port || outs[0].name || "", outs.map((o) => [o.name ?? o.id, o.name ?? o.id] as [string, string]), (v) => { p.port = v; app.changed({ render: false }); })
-        : button("Connect MIDI", async () => { await app.midi.init(); app.render(); if (app.midi.error) toast(app.midi.error, "error"); }),
+        : button("Connect MIDI", async () => { await app.midi.init(); app.render(); if (app.midi.error) toastError(app.midi.error, ERROR_GUIDES.midi); }),
       knob({ label: "Channel", value: p.channel, min: 1, max: 16, step: 1, fmt: (v) => String(v), onInput: (v) => { p.channel = v; app.changed({ render: false }); } })),
     h("p", { class: "muted sm" }, "Clips and code on this track play another instrument: a hardware synth, or another DAW through a virtual MIDI port (IAC Driver on macOS, loopMIDI on Windows)."),
   ]);
@@ -161,7 +162,7 @@ function audioPanel(t: Track, p: AudioParams) {
   });
   const mic = audioIn(), level = h("div", { class: "in-meter" });
   const listen = async () => {
-    try { await mic.start(p.input, p.mono); monitor(t); app.render(); } catch (e) { toast(e instanceof Error ? e.message : String(e), "error"); }
+    try { await mic.start(p.input, p.mono); monitor(t); app.render(); } catch (e) { toastError(e, ERROR_GUIDES.micOpen); }
   };
   if (mic.open) level.append(meter(() => [peakDb(mic.meter!)], "wide"));
   else level.append(button(h("span", null, icon("mic"), "Check the level"), listen, { class: "sm" }));

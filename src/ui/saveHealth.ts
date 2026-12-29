@@ -1,13 +1,14 @@
 import { saved } from "../io/songs.ts";
 import { freeSpace, formatSize } from "../io/save-health.ts";
 import { app } from "./app.ts";
-import { button, h, toast } from "./dom.ts";
+import { ERROR_GUIDES } from "../io/error-guidance.ts";
+import { button, guideLink, h, toast, toastError } from "./dom.ts";
 import { EXPORT_CANCELLED, exportProject } from "./files.ts";
 
 function sendExport() {
   void exportProject().then((ok) => {
     if (!ok) toast(EXPORT_CANCELLED);
-  }, (e) => toast(e instanceof Error ? e.message : "Could not export the project.", "error"));
+  }, (e) => toastError(e, ERROR_GUIDES.exportProject));
 }
 
 // A row above the studio when saving, history or free space needs attention. The save-failed row stays until a save works.
@@ -15,8 +16,8 @@ export function saveBanner(): HTMLElement | null {
   if (app.status === "Save failed") {
     return h("div", { class: "save-banner blocking", role: "alert", "data-health": "save-failed" },
       h("div", { class: "save-banner-text" },
-        h("strong", null, "Save failed. This song is not on this device."),
-        h("span", null, "Export your project now. Then free some space or check browser storage, and try again.")),
+        h("strong", null, "Save failed. This browser could not store the song."),
+        h("span", null, "Export your project now. Then free some space or check browser storage and choose Try again. ", guideLink("save-failed-or-storage-is-almost-full"))),
       h("div", { class: "save-banner-actions" },
         button("Export project", sendExport, { class: "primary sm" }),
         button("Try again", async (e) => {
@@ -30,7 +31,7 @@ export function saveBanner(): HTMLElement | null {
   }
   const notes: Node[] = [], actions: Node[] = [];
   const space = freeSpace(app.usage ?? 0, app.quota ?? 0);
-  if (!app.historyOk) notes.push(h("span", null, "History failed. Earlier versions are not being saved. Your song can still save. Export to keep a copy."));
+  if (!app.historyOk) notes.push(h("span", null, "History failed. This browser could not save earlier versions. Your song can still save. Export your project to keep a copy."));
   if (space.known && space.low) notes.push(h("span", null, `Device storage is almost full (${formatSize(space.free)} free). Save may fail. Export your project to keep a copy.`));
   const heldCode = app.recoveryMode && app.project.tracks.some((t) => t.code !== undefined && app.isHeld(t.code));
   if (app.recoveryMode && (!app.pluginsEnabled || heldCode)) {

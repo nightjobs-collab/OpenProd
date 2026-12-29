@@ -1,5 +1,6 @@
 import { app, type View } from "./app.ts";
-import { button, h, icon, select, toast } from "./dom.ts";
+import { ERROR_GUIDES, UserError, type ErrorGuidance } from "../io/error-guidance.ts";
+import { button, h, icon, select, setErrorText, toast, toastError } from "./dom.ts";
 import { VIEW_INFO } from "./views.ts";
 import { SITE } from "../brand.ts";
 import { timeMap } from "../core/time.ts";
@@ -73,7 +74,7 @@ async function give(to: string, ids: string[]) {
 
 async function took(id: string, blob: Blob) {
   asked.delete(id);
-  try { await app.addSample(blob, id); } catch { toast("A recording from someone else could not be read", "error"); return; }
+  try { await app.addSample(blob, id); } catch (e) { toastError(e, ERROR_GUIDES.togetherSample); return; }
   app.engine.resync();
   redraw();
   for (const to of waiting.get(id) ?? []) void lines.get(to)?.file(id, blob);
@@ -248,7 +249,7 @@ function tick() {
   }
 }
 
-const release = () => { pressing = false; const l = held; held = []; for (const f of l) try { f(); } catch { leave("The other side sent something this version cannot read."); return; } };
+const release = () => { pressing = false; const l = held; held = []; for (const f of l) try { f(); } catch (e) { toastError(e, ERROR_GUIDES.togetherReadMessage); leave(); return; } };
 const press = () => { pressing = true; };
 const blurred = () => setTimeout(() => { if (late && !typing()) redraw(); });
 
@@ -267,7 +268,7 @@ function begin() {
 function wire(id: string, line: Line) {
   line.onMessage = (m) => {
     if (lines.get(id) !== line) return;
-    try { hear(id, m); } catch { if (lines.get(id) === line) host ? line.close() : leave("The other side sent something this version cannot read."); }
+    try { hear(id, m); } catch (e) { if (lines.get(id) !== line) return; if (host) line.close(); else { toastError(e, ERROR_GUIDES.togetherReadMessage); leave(); } }
   };
   line.wants = (file, size) => asked.has(file) && size < BIG;
   line.onFile = (file, blob) => void took(file, blob);
@@ -280,7 +281,7 @@ function wire(id: string, line: Line) {
       if (p) toast(p.ready ? `${p.name} left` : `${p.name} did not join`);
       tellPeople();
       show();
-    } else leave("The connection ended. You keep a copy of the song.");
+    } else leave("The connection ended. The other person closed the page. You keep a copy of the song.");
   };
 }
 
@@ -326,11 +327,11 @@ export function openTogether(code = "") {
   const far = h("input", { type: "checkbox", checked: localStorage.getItem(FAR) !== "0", onchange: () => localStorage.setItem(FAR, far.checked ? "1" : "0") });
   const name = h("input", { value: localStorage.getItem(NAME) ?? "", maxLength: 40, placeholder: "Your name", "aria-label": "Your name", onchange: () => localStorage.setItem(NAME, name.value.trim()) });
   const box = (label: string, value: string) => h("div", { class: "song-line" }, h("input", { value, readOnly: true, "aria-label": label, onfocus: (e: Event) => (e.target as HTMLInputElement).select() }),
-    button("Copy", async (e) => { try { await navigator.clipboard.writeText(value); (e.target as HTMLElement).textContent = "Copied"; } catch { say.textContent = "Select the text and copy it by hand."; } }, { class: "primary" }));
+    button("Copy", async (e) => { try { await navigator.clipboard.writeText(value); (e.target as HTMLElement).textContent = "Copied"; } catch { say.textContent = "Could not copy the link. The browser blocked clipboard access. Select the text and copy it by hand."; } }, { class: "primary" }));
   const back = () => button("Back", () => { stopWaiting(); home(); }, { class: "ghost" });
   let open: Line | null = null; // a line nobody answered yet
   const stopWaiting = () => { const l = open; open = null; if (l) { l.onClose = () => {}; l.close(); } };
-  const problem = (e: unknown, text: string) => { console.warn(e); say.textContent = text; };
+  const problem = (e: unknown, fallback: ErrorGuidance) => { console.warn(e); setErrorText(say, e instanceof UserError ? e : new UserError(fallback, e), fallback); };
 
   const settings = () => h("label", { class: "far" }, far, h("span", null, "We are in different places", h("small", { class: "muted" }, "Asks a public Google server for your internet address, so your computers can find each other. Turn it off when you share one network. The song never goes there.")));
 
@@ -403,9 +404,9 @@ export function openTogether(code = "") {
       open = it.line;
       const connect = async () => {
         const c = codeIn(reply.value, "reply");
-        if (!c) { say.textContent = "That does not look like a reply. It starts with OPR."; return; }
-        try { await it.accept(c); say.textContent = "Connecting..."; setTimeout(() => { if (open === it.line && dialog === d) say.textContent = "No connection yet. Check that both of you still have this window open. If it stays like this, a network in between blocks it."; }, 15000); }
-        catch (e) { problem(e, "That reply does not fit this invite. Make a new invite and try again."); }
+        if (!c) { say.textContent = "That reply is not complete. It starts with OPR. Paste the whole reply."; return; }
+        try { await it.accept(c); say.textContent = "Connecting..."; setTimeout(() => { if (open === it.line && dialog === d) say.textContent = "The computers have not connected yet. A network between you may block direct connections. Check that both windows stay open and try again."; }, 15000); }
+        catch (e) { problem(e, ERROR_GUIDES.togetherReply); }
       };
       reply.addEventListener("input", () => { if (codeIn(reply.value, "reply")) void connect(); });
       it.line.onOpen = () => {
@@ -416,12 +417,12 @@ export function openTogether(code = "") {
         wire(id, it.line);
         if (dialog === d) home(); else paint = null;
       };
-      it.line.onClose = () => { if (open === it.line) { open = null; problem("closed", "The connection did not work. Make a new invite and try again."); } };
+      it.line.onClose = () => { if (open === it.line) { open = null; problem("closed", ERROR_GUIDES.togetherHostConnect); } };
       body.replaceChildren(h("ol", { class: "steps" },
         h("li", null, h("strong", null, "Send them this link"), box("Invite link", `${location.protocol === "app:" ? SITE : location.href.split("#")[0]}#join=${it.code}`)),
         h("li", null, h("strong", null, "They open it and send you a reply"), h("p", { class: "muted sm" }, "Keep this window open. An invite works for one person.")),
         h("li", null, h("strong", null, "Paste their reply"), reply)), h("div", { class: "row gap" }, button("Connect", connect, { class: "primary" }), back()));
-    } catch (e) { home(); problem(e, "This browser could not make an invite."); }
+    } catch (e) { home(); problem(e, ERROR_GUIDES.togetherInviteMake); }
   }
 
   function enter(first = "") {
@@ -430,7 +431,7 @@ export function openTogether(code = "") {
     body.replaceChildren(name, settings(), field, h("div", { class: "row gap" }, button("Make my reply", async () => {
       localStorage.setItem(NAME, name.value.trim());
       const c = codeIn(field.value, "invite");
-      if (!c) { say.textContent = "That does not look like an invite. Paste the whole link."; return; }
+      if (!c) { say.textContent = "That invite is not complete. Paste the whole link."; return; }
       if (sharing()) leave();
       say.textContent = "Making your reply...";
       try {
@@ -454,9 +455,9 @@ export function openTogether(code = "") {
           if (dialog === d) home(); else paint = null;
           toast("Connected. Waiting for the host to approve you.");
         };
-        it.line.onClose = () => { if (open === it.line) { open = null; problem("closed", "The connection did not work. Ask for a new invite."); } };
+        it.line.onClose = () => { if (open === it.line) { open = null; problem("closed", ERROR_GUIDES.togetherGuestConnect); } };
         body.replaceChildren(h("ol", { class: "steps" }, h("li", null, h("strong", null, "Send this reply back"), box("Your reply", it.reply)), h("li", null, h("strong", null, "Wait here"), h("p", { class: "muted sm" }, "The song opens when they paste it. Your own song stays saved on this device."))), back());
-      } catch (e) { problem(e, "That invite could not be read. Ask for a new one."); }
+      } catch (e) { problem(e, ERROR_GUIDES.togetherInviteRead); }
     }, { class: "primary" }), back()));
   }
 

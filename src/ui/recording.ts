@@ -1,5 +1,6 @@
 import { app } from "./app.ts";
-import { toast } from "./dom.ts";
+import { ERROR_GUIDES, UserError } from "../io/error-guidance.ts";
+import { toast, toastError } from "./dom.ts";
 import { AudioIn, lagOf } from "../io/input.ts";
 import type { Recorder } from "../core/recorder.ts";
 import { newClip, uid, type Clip, type Take, type Track } from "../core/project.ts";
@@ -34,7 +35,7 @@ export async function startRecord() {
   if (!t) { addTrack("audio"); t = app.track!; }
   const eng = app.engine;
   if (t.instrument.type !== "audio") {
-    if (t.code !== undefined) { toast("This track plays code. Pick another track to record on.", "error"); return; }
+    if (t.code !== undefined) { toast("Tracks that play code cannot record audio. Choose another track and press Record."); return; }
     rec.on = rec.notes = keys.rec = true; rec.track = t.id; keys.checkpointed = false;
     if (app.view === "arrange" && !eng.playing) eng.mode = "arrange";
     if (!eng.playing) app.play(); else app.render();
@@ -58,7 +59,7 @@ export async function startRecord() {
     app.play(start - lead);
     take = { recorder, zero: eng.timeOf(start), delay: eng.delay + (recPrefs.measured ?? mic.delay + recPrefs.offset / 1000) };
     Object.assign(rec, { on: true, notes: false, track: t.id, start, loop: eng.loop ? eng.loop[1] - eng.loop[0] : 0 });
-  } catch (e) { toast(e instanceof Error ? e.message : String(e), "error"); }
+  } catch (e) { toastError(e, ERROR_GUIDES.micOpen); }
   rec.busy = false;
   app.render();
 }
@@ -151,7 +152,7 @@ export async function importAudio(files: Iterable<File>, at?: { track?: Track; b
   for (const f of files) {
     const id = uid("aud");
     let buf: AudioBuffer;
-    try { buf = await app.addSample(f, id); } catch { toast(`${f.name} could not be read as audio`, "error"); continue; }
+    try { buf = await app.addSample(f, id); } catch (e) { toastError(e, ERROR_GUIDES.audioDecode); continue; }
     if (!done) app.checkpoint();
     let t = at?.track?.instrument.type === "audio" ? at.track : undefined;
     if (!t) { addTrack("audio", false); t = app.track!; t.name = f.name.replace(/\.[^.]+$/, "").slice(0, 24); }
@@ -193,7 +194,7 @@ export async function measureDelay(): Promise<number> {
   }
   lags.sort((a, c) => a - c);
   const mid = lags[lags.length >> 1];
-  if (lags.length < 3 || lags[lags.length - 1] - lags[0] > 0.02) throw new Error("The clicks were not heard clearly. Turn the speakers up, hold the microphone near them and try again.");
+  if (lags.length < 3 || lags[lags.length - 1] - lags[0] > 0.02) throw new UserError(ERROR_GUIDES.micMeasure);
   recPrefs.measured = mid;
   saveRecPrefs();
   return mid;

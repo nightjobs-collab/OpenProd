@@ -6,6 +6,8 @@
 //   dev:<id>          another audio device
 //   left, right       one ear each, for a splitter cable on a stereo output
 //   off               nowhere
+import { ERROR_GUIDES, UserError, type ErrorGuidance } from "./error-guidance.ts";
+
 export type Target = string;
 export type Device = { id: string; name: string };
 type Bus = { input: AudioNode; close(): void };
@@ -17,7 +19,7 @@ const MOST = 32; // channels a browser can open at once
 export class Outputs {
   main = localStorage.getItem(STORE) ?? ""; // the device asked for; "" is the system default
   devices: Device[] = [];
-  onError: ((message: string) => void) | null = null;
+  onError: ((error: ErrorGuidance) => void) | null = null;
   private ctx: AudioContext;
   private merger: ChannelMergerNode | null = null;
   private buses = new Map<Target, Bus>();
@@ -57,15 +59,16 @@ export class Outputs {
   // Asks the browser to show the devices. Returns the one picked, in browsers that ask for one.
   async ask(): Promise<string> {
     const md = navigator.mediaDevices as MediaDevices & { selectAudioOutput?: () => Promise<MediaDeviceInfo> };
-    if (!md) throw new Error("Choosing an output needs https or localhost.");
+    if (!md) throw new UserError(ERROR_GUIDES.outputInsecure);
     let picked = "";
     try {
       if (md.selectAudioOutput) picked = (await md.selectAudioOutput()).deviceId;
       else for (const t of (await md.getUserMedia({ audio: true })).getTracks()) t.stop(); // only the permission is needed
     } catch (e) {
       const n = (e as Error).name;
-      throw new Error(n === "NotAllowedError" ? "The browser keeps output devices hidden until this site may use the microphone. Allow it in the address bar. Nothing is recorded."
-        : n === "NotFoundError" ? "The browser found no audio input to ask about, so it keeps the outputs hidden. Allow the microphone for this site in the browser's site settings, or use the desktop app." : `The devices could not be listed: ${(e as Error).message}`);
+      if (n === "NotAllowedError") throw new UserError(ERROR_GUIDES.outputDenied, e);
+      if (n === "NotFoundError") throw new UserError(ERROR_GUIDES.outputNoInput, e);
+      throw new UserError(ERROR_GUIDES.outputList, e);
     }
     await this.refresh();
     return picked;
@@ -80,7 +83,7 @@ export class Outputs {
 
   private async open(id: string) {
     const ctx = this.ctx as AudioContext & Sinkable;
-    if (!ctx.setSinkId) { if (id) throw new Error("This browser cannot switch outputs."); return; }
+    if (!ctx.setSinkId) { if (id) throw new UserError(ERROR_GUIDES.outputSwitch); return; }
     // The next device may have fewer channels than this one.
     this.narrow();
     try { await ctx.setSinkId(id); this.current = id; } finally { this.wire(); }
@@ -188,7 +191,7 @@ export class Outputs {
     const input = this.ctx.createMediaStreamDestination(), el: HTMLAudioElement & Sinkable = new Audio();
     let open = true;
     el.srcObject = input.stream;
-    const fail = () => { if (open) this.onError?.("Could not open that output device."); };
+    const fail = () => { if (open) this.onError?.(ERROR_GUIDES.outputOpen); };
     // Play only once the device is set, so headphone sound never lands on the main speakers.
     el.setSinkId!(id).then(() => { if (open) return el.play(); }).catch(fail);
     return { input, close: () => { open = false; el.pause(); el.srcObject = null; } };

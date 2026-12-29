@@ -1,7 +1,8 @@
 import { uid, type SamplerParams, type Track, type Zone } from "../core/project.ts";
 import { noteName } from "../core/util.ts";
+import { ERROR_GUIDES } from "../io/error-guidance.ts";
 import { app } from "./app.ts";
-import { button, h, pickFile, select } from "./dom.ts";
+import { button, h, pickFile, select, setErrorText } from "./dom.ts";
 
 const selected = new WeakMap<SamplerParams, number>();
 export function layers(track: Track, p: SamplerParams) {
@@ -27,7 +28,7 @@ export function layers(track: Track, p: SamplerParams) {
     if (!file) return;
     const id = uid("s");
     try { await app.addSample(file, id); }
-    catch { msg.textContent = "Could not decode or store this sample."; return; }
+    catch (e) { setErrorText(msg, e, ERROR_GUIDES.audioDecode); return; }
     if (!add.isConnected) return;
     const list = [...zones];
     if (!list.length && p.sample) list.push({ ...single(p.sample, "Original"), start: p.start ?? 0,
