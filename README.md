@@ -6,15 +6,15 @@
 </h1>
 
 <p align="center"><strong>Produce it. Mix it. Master it. Play it. Your way.</strong></p>
-<p align="center"><a href="https://torinvdb.github.io/OpenProd/">Open the studio</a> · <a href="https://torinvdb.github.io/OpenProd/docs/">Read the guide</a> · <a href="https://torinvdb.github.io/OpenProd/docs/media/openprod-trailer.mp4">Watch the trailer</a></p>
+<p align="center"><a href="https://nightjobs-collab.github.io/OpenProd/">Open the studio</a> · <a href="https://nightjobs-collab.github.io/OpenProd/docs/">Read the guide</a> · <a href="https://nightjobs-collab.github.io/OpenProd/docs/media/openprod-trailer.mp4">Watch the trailer</a></p>
 
-[![OpenProd trailer: a tech house song written, recorded, arranged, mixed, mastered and played on the decks](docs/media/openprod-trailer.webp)](https://torinvdb.github.io/OpenProd/docs/media/openprod-trailer.mp4)
+[![OpenProd trailer: a tech house song written, recorded, arranged, mixed, mastered and played on the decks](docs/media/openprod-trailer.webp)](https://nightjobs-collab.github.io/OpenProd/docs/media/openprod-trailer.mp4)
 
-<p align="center"><sub>Every screen is the real app, and the song was made in it. <a href="https://torinvdb.github.io/OpenProd/docs/media/openprod-trailer.mp4">Watch with sound</a> (1:28).</sub></p>
+<p align="center"><sub>Every screen is the real app, and the song was made in it. <a href="https://nightjobs-collab.github.io/OpenProd/docs/media/openprod-trailer.mp4">Watch with sound</a> (1:28).</sub></p>
 
 OpenProd is a free, open source music studio in your browser. Start with a beat on your phone or arrange a full track on your laptop. Projects stay in this browser until you export them. No account or runtime packages are required.
 
-[![OpenProd first run with the record, tonearm and five starting choices](docs/media/intro.png)](https://torinvdb.github.io/OpenProd/)
+[![OpenProd first run with the record, tonearm and five starting choices](docs/media/intro.png)](https://nightjobs-collab.github.io/OpenProd/)
 
 ## Choose where to start
 

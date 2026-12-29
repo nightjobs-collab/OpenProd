@@ -70,7 +70,7 @@ const menu = Menu.buildFromTemplate([
   { role: "editMenu" },
   { label: "View", submenu: [{ role: "togglefullscreen" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }] },
   { role: "windowMenu" },
-  { role: "help", submenu: [link("Guide", "https://torinvdb.github.io/OpenProd/docs/"), link("Newest version", `${REPO}/releases/latest`), link("Report a problem", `${REPO}/issues`)] },
+  { role: "help", submenu: [link("Guide", "https://nightjobs-collab.github.io/OpenProd/docs/"), link("Newest version", `${REPO}/releases/latest`), link("Report a problem", `${REPO}/issues`)] },
 ]);
 
 if (!app.requestSingleInstanceLock()) app.quit();

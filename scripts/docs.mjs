@@ -171,7 +171,7 @@ function page({ slug, title, html, toc, nav, prev, next, keys }) {
 <title>${esc(title)} · OpenProd docs</title><meta name="description" content="OpenProd documentation: ${esc(title)}">
 <meta property="og:title" content="${esc(title)} · OpenProd docs">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://torinvdb.github.io/OpenProd/social.png">
+<meta property="og:image" content="https://nightjobs-collab.github.io/OpenProd/social.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="OpenProd wordmark with record grooves">

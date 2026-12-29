@@ -1,5 +1,5 @@
 export const NAME = "OpenProd";
-export const SITE = "https://torinvdb.github.io/OpenProd/";
+export const SITE = "https://nightjobs-collab.github.io/OpenProd/";
 
 type Ink = "theme" | "dark" | "light" | "mono";
 const inks = {

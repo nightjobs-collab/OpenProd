@@ -18,7 +18,7 @@ test("README and trailer handoff link to local source and graphics", () => {
 });
 
 test("the trailer behind the README link is published", () => {
-  const link = readFileSync("README.md", "utf8").match(/https:\/\/torinvdb\.github\.io\/OpenProd\/(docs\/media\/[\w-]+\.mp4)/);
+  const link = readFileSync("README.md", "utf8").match(/https:\/\/nightjobs-collab\.github\.io\/OpenProd\/(docs\/media\/[\w-]+\.mp4)/);
   assert.ok(link && existsSync(resolve("dist", link[1])), link?.[1] ?? "no trailer link");
 });
 
@@ -92,7 +92,7 @@ test("Pages serves the guide, brand assets and current studio at the same prefix
     await p.getByRole("link", { name: "Open studio" }).click();
     await p.getByRole("button", { name: "Make a beat", exact: true }).waitFor();
     assert.equal(p.url(), root);
-    assert.equal(await p.locator('meta[property="og:image"]').getAttribute("content"), "https://torinvdb.github.io/OpenProd/social.png");
+    assert.equal(await p.locator('meta[property="og:image"]').getAttribute("content"), "https://nightjobs-collab.github.io/OpenProd/social.png");
     await p.close();
   }
   assert.deepEqual(issues, []);

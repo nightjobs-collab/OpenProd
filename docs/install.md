@@ -4,7 +4,7 @@ Use OpenProd in the browser, install the desktop app, run it locally with Node.j
 
 ## In the browser
 
-Open the [hosted studio](https://torinvdb.github.io/OpenProd/). Choose **Make a beat**, **Produce a track**, **Engineer sounds** or **DJ**. Press **Start the studio** for the full editor. See [the interface](interface.md) for the controls.
+Open the [hosted studio](https://nightjobs-collab.github.io/OpenProd/). Choose **Make a beat**, **Produce a track**, **Engineer sounds** or **DJ**. Press **Start the studio** for the full editor. See [the interface](interface.md) for the controls.
 
 On a phone or tablet, use the browser's **Add to Home Screen** (Safari) or **Install app** (Chrome) to install it. It then opens full screen and works offline. Library instruments you have loaded stay cached.
 
