@@ -330,6 +330,12 @@ body.learning [data-control] { outline: 2px dashed var(--warn); outline-offset: 
 .sheet header { display: flex; justify-content: space-between; align-items: center; }
 .sheet section { border-top: 1px solid var(--line); padding: 12px 0; }
 .sheet ul { margin: 4px 0; padding-left: 18px; }
+.app-notices { position: fixed; left: 50%; bottom: 78px; transform: translateX(-50%); z-index: 55; display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(92vw, 620px); pointer-events: none; }
+.app-notice { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 8px 12px 8px 14px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--bg3); color: var(--text); box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); }
+.app-notice.offline { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); background: color-mix(in srgb, var(--warn) 14%, var(--bg2)); }
+.app-notice.update { border-color: var(--accent); }
+.app-notice-text { min-width: 0; overflow-wrap: anywhere; }
+.app-notice .btn { min-height: 36px; flex: none; }
 .toast { position: fixed; left: 50%; bottom: 30px; transform: translate(-50%, 30px); display: flex; align-items: center; gap: 8px; background: var(--bg3); border: 1px solid var(--line2); padding: 8px 14px; border-radius: var(--r); opacity: 0; transition: 0.2s; z-index: 50; max-width: 90vw; pointer-events: none; box-shadow: 0 8px 24px rgb(0 0 0 / 0.4); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.error { border-color: var(--bad); color: var(--bad); pointer-events: auto; }

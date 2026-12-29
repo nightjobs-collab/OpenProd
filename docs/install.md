@@ -8,6 +8,14 @@ Open the [hosted studio](https://torinvdb.github.io/OpenProd/). Choose **Make a 
 
 On a phone or tablet, use the browser's **Add to Home Screen** (Safari) or **Install app** (Chrome) to install it. It then opens full screen and works offline. Library instruments you have loaded stay cached.
 
+### Offline use
+
+OpenProd keeps the app and the pages you open in an offline cache after the first online visit. While offline, a short **Offline** notice appears. Saved songs, the DJ library and loaded samples still work. Library instruments that were not loaded yet need a connection.
+
+If a page is not in the cache, OpenProd shows an offline page with a **Try again** button. A missing script, style or other file fails as a missing file instead of loading the home page. Offline cache and updates need https or localhost.
+
+When a new version is ready, an **Update ready** notice appears. Choose **Reload** to switch to it. The old cache is removed when the new version starts.
+
 ## Desktop app
 
 Download it from the [newest release](https://github.com/torinvdb/OpenProd/releases/latest). It is the same studio in its own window, with its own copy of Chromium, so MIDI and folder export also work on a Mac without Chrome.

@@ -43,6 +43,13 @@ Open the gear, go to **Recording** and choose **Measure the delay**. Avoid Bluet
 - Press the headphone button on the deck, and turn up the headphone level.
 - If the mixer shows only 2 channels, see [The mixer shows only 2 channels](dj.md#the-mixer-shows-only-2-channels).
 
+## Offline use or a new version
+
+- A short **Offline** notice means the browser has no connection. Saved songs and loaded samples still work. Reconnect to load sounds from the online library.
+- If a page was not saved for offline use, OpenProd shows an offline page. Connect to the internet and choose **Try again**.
+- When **Update ready** appears, choose **Reload** to use the new version. Save important changes first if a song is open.
+- Offline cache and updates need https or localhost. In a private window, the cache is removed when the window closes.
+
 ## Library instruments do not load
 
 Versilian library instruments stream from a public CDN the first time you load them. Check your connection, then try again. Once loaded they are cached and work offline.
