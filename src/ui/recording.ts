@@ -3,6 +3,7 @@ import { toast } from "./dom.ts";
 import { AudioIn, lagOf } from "../io/input.ts";
 import type { Recorder } from "../core/recorder.ts";
 import { newClip, uid, type Clip, type Take, type Track } from "../core/project.ts";
+import { clipRangeText, findClipping } from "../core/clipping.ts";
 import { encodeWav } from "../io/wav.ts";
 import { keys } from "./keyboard.ts";
 import { addTrack } from "./session.ts";
@@ -21,7 +22,8 @@ export async function refreshAudioInput(): Promise<boolean> {
 }
 
 export const rec: { on: boolean; busy: boolean; track: string; start: number; loop: number; peaks: number[]; notes: boolean } = { on: false, busy: false, track: "", start: 0, loop: 0, peaks: [], notes: false };
-let take: { recorder: Recorder; zero: number; delay: number } | null = null;
+type PendingTake = { recorder: Recorder; zero: number; delay: number };
+let take: PendingTake | null = null;
 
 export function toggleRecord() { if (rec.on) app.stop(); else void startRecord(); }
 
@@ -78,12 +80,17 @@ export async function finishRecord() {
   const tk = take, t = app.project.tracks.find((x) => x.id === rec.track);
   take = null;
   if (!tk || !t) return;
+  rec.busy = true;
+  try { await finishTake(tk, t); } finally { rec.busy = false; app.render(); }
+}
+
+async function finishTake(tk: PendingTake, t: Track) {
   const now = app.ctx.currentTime, time = timeMap(app.project), zero = time.sec(rec.start), bpm = Math.round(time.bpm(rec.start) * 100) / 100;
   // The sound still on its way in belongs to the take.
   await new Promise((r) => setTimeout(r, tk.delay * 1000 + 60));
   const buf = await tk.recorder.stop();
   const pass = time.sec(rec.start + rec.loop) - zero, beats = rec.loop ? ((now - tk.zero) / pass) * rec.loop : time.beat(zero + now - tk.zero) - rec.start;
-  if (!buf || beats < 0.25) { toast("Nothing was recorded"); app.render(); return; }
+  if (!buf || beats < 0.25) { toast("Nothing was recorded"); return; }
   const mono = t.instrument.type === "audio" && t.instrument.params.mono;
   const chans = [buf.getChannelData(0), buf.getChannelData(1)].slice(0, mono ? 1 : 2);
   const id = uid("rec"), off = tk.zero - tk.recorder.at + tk.delay;
@@ -92,16 +99,22 @@ export async function finishRecord() {
   // Looped recording: every pass becomes a take of the same clip, the last full one plays.
   const passes = rec.loop ? Math.max(1, Math.floor(beats / rec.loop + (beats % rec.loop > rec.loop / 2 ? 1 : 0))) : 1;
   const len = rec.loop && beats > rec.loop / 2 ? rec.loop : Math.max(1, Math.ceil(beats));
+  const span = rec.loop ? pass : time.sec(rec.start + len) - zero;
   const takes: Take[] = Array.from({ length: passes }, (_, i) => ({ s: id, off: off + i * pass, name: `Take ${i + 1}` }));
   // Played over a tempo change: markers keep every bar where it was played, so the take still follows later changes.
   const bends = time.steady(rec.start, rec.start + len) === null ? [rec.start, ...time.bends(rec.start, rec.start + len), rec.start + len] : [];
-  const marked: Take[] = takes.map((k) => (bends.length ? { ...k, marks: bends.map((b) => ({ b: b - rec.start, s: k.off + time.sec(b) - zero })) } : k));
+  const marked: Take[] = takes.map((k) => {
+    const next: Take = bends.length ? { ...k, marks: bends.map((b) => ({ b: b - rec.start, s: k.off + time.sec(b) - zero })) } : { ...k };
+    const clipMarks = findClipping(chans, buf.sampleRate, Math.max(0, k.off), Math.min(buf.duration, k.off + span));
+    if (clipMarks.length) next.clipMarks = clipMarks;
+    return next;
+  });
   const before = t.lane.find((pl) => Math.abs(pl.start - rec.start) < 1e-6 && Math.abs(pl.len - len) < 1e-6);
   const old = before && t.pool?.find((c) => c.id === before.clip && c.audio);
   if (old?.audio) {
     // Recording again over the same spot adds to its takes.
     stash(old.audio);
-    const all = old.audio.takes?.length ? old.audio.takes : [{ s: old.audio.s, off: old.audio.off, name: "Take 1", marks: old.audio.marks, fix: old.audio.fix }];
+    const all = old.audio.takes?.length ? old.audio.takes : [{ s: old.audio.s, off: old.audio.off, name: "Take 1", marks: old.audio.marks, fix: old.audio.fix, clipMarks: old.audio.clipMarks }];
     marked.forEach((k, i) => { k.name = `Take ${all.length + i + 1}`; });
     old.audio.takes = [...all, ...marked];
     delete old.audio.comp;
@@ -110,6 +123,7 @@ export async function finishRecord() {
   } else {
     const clip = audioClip(`${t.name} ${(t.pool?.length ?? 0) + 1}`, len, t.hue, id, takes[takes.length - 1].off, bpm);
     if (bends.length) clip.audio!.marks = marked[passes - 1].marks;
+    if (marked[passes - 1].clipMarks?.length) clip.audio!.clipMarks = marked[passes - 1].clipMarks;
     if (passes > 1) { clip.audio!.takes = marked; clip.audio!.take = passes - 1; }
     carve(t, rec.start, rec.start + len);
     (t.pool ??= []).push(clip);
@@ -119,7 +133,12 @@ export async function finishRecord() {
   app.detail = "clip";
   app.engine.startBeat = rec.start;
   app.changed({ audio: true });
-  toast(passes > 1 ? `Recorded ${passes} takes. Pick the best one in the editor, or paint the best parts of each.` : "Recorded");
+  const clipped = marked.filter((k) => k.clipMarks?.length);
+  if (clipped.length) {
+    const first = clipped[0], where = passes > 1 || first.name !== "Take 1" ? `${first.name}: ` : "";
+    const more = clipped.length > 1 ? ` ${clipped.length} takes clipped.` : "";
+    toast(`Clipped in ${where}${clipRangeText(first.clipMarks, first.off)}. Lower the input level and record again.${more}`);
+  } else toast(passes > 1 ? `Recorded ${passes} takes. Pick the best one in the editor, or paint the best parts of each.` : "Recorded");
 }
 
 export function audioClip(name: string, len: number, hue: number, s: string, off = 0, bpm?: number): Clip {

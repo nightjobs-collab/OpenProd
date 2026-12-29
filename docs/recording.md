@@ -11,6 +11,14 @@
 
 The recording starts at the bar where the playhead is. It is stored as 24 bit audio on this device.
 
+## Clipped takes
+
+OpenProd checks each take for samples at or near full scale. When a take clips, the clip shows **clipped** on the timeline and red bands mark the affected moments in the waveform editor. After you stop, a warning gives the time range of the clipped samples.
+
+Lower the input level and record the take again if it sounds rough. Turning down the clip gain does not repair clipping that is already in the recording.
+
+OpenProd asks before you close or reload the tab while a take is recording or after a save fails. Normal use shows no prompt.
+
 ## Takes
 
 Turn on the loop (Ctrl+L, or drag across the ruler) and record. Every pass becomes a take. Recording again over the same place adds to its takes.

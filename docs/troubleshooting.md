@@ -81,6 +81,12 @@ It also needs Google Chrome or Chromium. If Chrome is installed somewhere unusua
 OPENPROD_CHROME="/path/to/chrome" npx openprod render night-drive
 ```
 
+## A take is marked clipped
+
+- The clip says **clipped** on the timeline. Red bands in the waveform editor show the clipped moments, and a warning after recording gives the time range.
+- Lower the input level and record the take again. Turning down the clip gain does not repair clipping that is already in the recording.
+- If the browser asks before you close or reload, stay on the page and finish the take or save first. The prompt appears only while a take is recording or after a save fails.
+
 ## Save failed or storage is almost full
 
 - Choose **Export project** in the banner above the studio. This downloads your song and its samples before you leave.

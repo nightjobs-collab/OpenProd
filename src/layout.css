@@ -101,7 +101,7 @@ main.closed { grid-template-rows: minmax(0, 1fr) auto; }
 .muted-lane .block { opacity: .4; } .lane-more { min-height: 90px; }
 .block { position: absolute; top: 3px; bottom: 3px; background: var(--clip-bg); color: var(--clip-text); border-radius: min(var(--r), 8px); overflow: hidden; cursor: grab; touch-action: none; display: flex; flex-direction: column; min-width: 3px; }
 .block:hover { filter: brightness(1.12); } .block.sel { box-shadow: inset 0 0 0 1.5px var(--text); z-index: 2; } .block.dragging { cursor: grabbing; opacity: .9; z-index: 5; }
-.bname { flex: none; height: 17px; line-height: 17px; padding: 0 7px; font-size: calc(var(--fs) - 2px); font-weight: 550; white-space: nowrap; background: color-mix(in srgb, var(--clip-hi) 16%, transparent); pointer-events: none; } .bname em { font-style: normal; font-weight: 400; opacity: .75; margin-left: 8px; }
+.bname { flex: none; height: 17px; line-height: 17px; padding: 0 7px; font-size: calc(var(--fs) - 2px); font-weight: 550; white-space: nowrap; background: color-mix(in srgb, var(--clip-hi) 16%, transparent); pointer-events: none; } .bname em { font-style: normal; font-weight: 400; opacity: .75; margin-left: 8px; } .bname em.clip-warn, .comp-name em.clip-warn { color: var(--bad); opacity: 1; font-weight: 600; }
 .lanes-small .bname { height: 14px; line-height: 14px; font-size: calc(var(--fs) - 3px); }
 .bcanvas { flex: 1; min-height: 0; width: 100%; color: var(--clip-hi); margin: 2px 0; pointer-events: none; }
 .block .grip { position: absolute; right: 0; top: 0; bottom: 0; width: 8px; cursor: ew-resize; z-index: 2; } .block .grip.l { right: auto; left: 0; } .block:hover .grip { background: color-mix(in srgb, var(--clip-hi) 35%, transparent); }

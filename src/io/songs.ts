@@ -139,6 +139,7 @@ export function parseProject(raw: string): Project {
   if (p.tempo !== undefined && (!Array.isArray(p.tempo) || p.tempo.some((t) => !t || !num(t.beat, t.bpm) || t.beat < 0 || t.bpm < 5 || t.bpm > 999))) bad();
   const badMarks = (m: unknown) => m !== undefined && (!Array.isArray(m) || m.some((k, i) => !k || !num(k.b, k.s) || (i > 0 && !(k.b > m[i - 1].b && k.s > m[i - 1].s))));
   const badFix = (m: unknown) => m !== undefined && (!Array.isArray(m) || m.some((k) => !k || !num(k.a, k.b, k.st, k.flat) || Math.abs(k.st) > 48));
+  const badClipMarks = (m: unknown) => m !== undefined && (!Array.isArray(m) || m.some((k, i) => !k || !num(k.a, k.b, k.n) || k.a < 0 || k.b < k.a || !Number.isInteger(k.n) || k.n < 1 || (i > 0 && k.a < m[i - 1].a)));
   const badPlugin = (x: unknown) => { const r = x as { url?: unknown; name?: unknown } | undefined; return typeof r?.url !== "string" || typeof r.name !== "string" || !/^https?:\/\//.test(r.url); };
   const ids = new Set<string>();
   for (const t of p.tracks) {
@@ -186,8 +187,8 @@ export function parseProject(raw: string): Project {
       if (clip.audio) {
         const a = clip.audio;
         if (typeof a.s !== "string" || ![a.off, a.gain, a.fadeIn, a.fadeOut, a.bpm ?? 1, a.semis ?? 0].every(Number.isFinite) ||
-            !["off", "stretch", "repitch"].includes(a.warp) || (a.takes !== undefined && !Array.isArray(a.takes)) || badMarks(a.marks) || badFix(a.fix)) bad();
-        for (const k of a.takes ?? []) if (!k || typeof k.s !== "string" || !num(k.off) || badMarks(k.marks) || badFix(k.fix)) bad();
+            !["off", "stretch", "repitch"].includes(a.warp) || (a.takes !== undefined && !Array.isArray(a.takes)) || badMarks(a.marks) || badFix(a.fix) || badClipMarks(a.clipMarks)) bad();
+        for (const k of a.takes ?? []) if (!k || typeof k.s !== "string" || !num(k.off) || badMarks(k.marks) || badFix(k.fix) || badClipMarks(k.clipMarks)) bad();
         if (a.comp !== undefined && (!Array.isArray(a.comp) || a.comp.some((c, i) => !c || !num(c.at) || !a.takes?.[c.take] || (i ? c.at <= a.comp![i - 1].at : c.at !== 0)))) bad();
       }
       if (!clip.id || !Number.isFinite(clip.len) || clip.len <= 0 || !Array.isArray(clip.notes) ||

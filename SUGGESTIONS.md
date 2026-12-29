@@ -16,7 +16,7 @@ OpenProd already does many hard things well: projects stay on the device, import
 | 6 | Watch audio state and device changes | Recover from sleep, interruptions and unplugged devices | Medium | Done |
 | 7 | Fix offline caching and the offline fallback | Avoid broken scripts and stale files offline | Small | Done |
 | 8 | Add limits, progress and cancel to large imports and exports | Avoid freezes and out-of-memory failures | Medium | Done |
-| 9 | Use the existing recording peak data to warn about clipping | Catch bad takes before they enter the song | Small | Open |
+| 9 | Use the existing recording peak data to warn about clipping | Catch bad takes before they enter the song | Small | Done |
 | 10 | Verify people and add simple roles when working together | Reduce impersonation and unwanted edits | Medium | Done |
 | 11 | Keep the screen awake during playback and recording | Stop the device from sleeping during a set or take | Small | Done |
 | 12 | Add a recovery bin for deleted songs | Make a mistaken delete reversible | Small | Open |
@@ -85,6 +85,8 @@ OpenProd already does many hard things well: projects stay on the device, import
 **Suggestion.** Count samples at or near full scale in each take. After recording, show a short warning with the affected time range and the clip marker. Ask before closing or reloading while a take is recording or while a save has failed. Do not show the prompt in normal use.
 
 **Done when.** A clipped take is visible without listening to the whole file. A recording cannot be lost to an accidental close without a warning.
+
+**Status.** Done. Each recorded take is scanned for samples at or near full scale (99% of full scale). A clipped take shows **clipped** on the timeline and in the take list, with red bands in the waveform editor and a warning with the affected time range after recording. The browser asks before closing or reloading while a take is recording or stopping, during a DJ recording, or after a save fails. Tests cover clipping detection, time range text, take storage, project validation and the close guard. Real recording and the browser close prompt still need a manual check.
 
 ### 2.5 Add a recovery bin for deleted songs
 
@@ -158,4 +160,4 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 ## Suggested first change
 
-Items 1.1, 1.2, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3, 4.1 and 4.2 are done. Next, do 2.4 so bad takes do not slip into the song. The remaining items keep the same order unless new code adds a more urgent gap.
+Items 1.1, 1.2, 2.1, 2.2, 2.3, 2.4, 3.1, 3.2, 3.3, 4.1 and 4.2 are done. Next, do 2.5 so a mistaken delete can be reversed. The remaining items keep the same order unless new code adds a more urgent gap.

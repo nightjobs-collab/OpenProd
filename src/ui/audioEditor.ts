@@ -7,6 +7,7 @@ import { dbToGain, noteName } from "../core/util.ts";
 import { inScale, SCALE_LABEL, SCALES } from "../core/scales.ts";
 import { detect, nearest, notesOf, plan, type Sung } from "../core/pitch.ts";
 import { onsets } from "../core/onsets.ts";
+import { clipRangeText } from "../core/clipping.ts";
 import { drawWave } from "./wave.ts";
 import { safeHue } from "./theme.ts";
 import { ROOTS } from "./editor.ts";
@@ -68,6 +69,14 @@ export function audioEditor(t: Track, clip: Clip): HTMLElement {
       g.globalAlpha = dark() ? 0.34 : 1;
       drawWave(g, b, flip(pc.s0, b), flip(pc.s1, b), X(pc.from), 6, X(pc.to) - X(pc.from), hh - 12, dbToGain(a.gain), (k) => fadeAt(a, s0 + k * (s1 - s0), total));
       if (mode === "move" && a.comp && pc.from === pc.part.from) { g.globalAlpha = 0.9; g.fillStyle = text; g.font = `10px ${css.getPropertyValue("--font")}`; if (pc.from) g.fillRect(X(pc.from), 0, 1, hh); g.fillText(a.takes![pc.part.take].name, X(pc.from) + 5, 13); }
+    }
+    g.globalAlpha = 1;
+    for (const m of a.clipMarks ?? []) {
+      const p0 = X(where(flip(m.a))), p1 = X(where(flip(m.b))), l = Math.max(0, Math.min(p0, p1)), r = Math.min(w, Math.max(p0, p1));
+      if (r < 0 || l > w) continue;
+      g.fillStyle = css.getPropertyValue("--bad") || "#e5484d";
+      g.globalAlpha = 0.2; g.fillRect(l, 0, Math.max(2, r - l), hh);
+      g.globalAlpha = 0.85; g.fillRect(l, 0, 2, hh); g.fillRect(Math.max(l, r - 2), 0, 2, hh);
     }
     g.globalAlpha = 1;
     if (dark() && info) pitches(g, css, w);
@@ -261,12 +270,14 @@ export function audioEditor(t: Track, clip: Clip): HTMLElement {
       });
       return h("div", { class: `comp-row ${i === me ? "on" : ""}` },
         h("div", { class: "comp-name" }, h("button", { title: `Play all of ${k.name}, and edit it`, onclick: () => { app.checkpoint(); delete a.comp; useTake(a, i); apply(); }, "aria-pressed": String(i === me && !a.comp) }, k.name),
+          k.clipMarks?.length ? h("em", { class: "clip-warn", title: `Clipped: ${clipRangeText(k.clipMarks, k.off)}` }, "clipped") : null,
           a.comp && i !== me ? button(icon("pencil"), () => { app.checkpoint(); useTake(a, i); apply(); }, { class: "xs ghost", title: `Show ${k.name} in Warp and Notes` }) : null,
           button(icon("x"), () => { app.checkpoint(); dropTake(a, i); apply(); }, { class: "xs ghost", title: `Remove ${k.name}` })), lane);
     });
   };
 
   const side = h("div", { class: "audio-side" },
+    a.clipMarks?.length ? h("section", null, h("div", { class: "glabel" }, "Clipped audio"), h("p", { class: "muted sm" }, `Samples near full scale from ${clipRangeText(a.clipMarks, a.off)}. Lower the input level and record again if it distorts.`)) : null,
     mode === "warp" ? warpTools() : mode === "notes" ? noteTools() : null,
     h("section", null, h("div", { class: "glabel" }, "Level and fades"), h("div", { class: "krow" },
       live("Gain", a.gain, -24, 24, (v) => { a.gain = v; }, { bipolar: true, def: 0, fmt: (v) => `${v > 0 ? "+" : ""}${v.toFixed(1)}` }),

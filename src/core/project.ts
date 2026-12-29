@@ -10,7 +10,9 @@ export type Note = { t: number; d: number; p: number; v: number };
 export type Mark = { b: number; s: number };
 // A corrected note: from `a` to `b` seconds in the source, moved by `st` semitones. `flat` 0..1 takes out its drift and vibrato.
 export type NoteFix = { a: number; b: number; st: number; flat: number };
-export type Take = { s: string; off: number; name: string; marks?: Mark[]; fix?: NoteFix[] };
+// A range of clipped samples: `a` and `b` are seconds in the source, `n` counts samples at or near full scale.
+export type ClipMark = { a: number; b: number; n: number };
+export type Take = { s: string; off: number; name: string; marks?: Mark[]; fix?: NoteFix[]; clipMarks?: ClipMark[] };
 export type ClipAudio = {
   s: string; off: number; gain: number; // dB
   fadeIn: number; fadeOut: number;
@@ -21,6 +23,7 @@ export type ClipAudio = {
   tune?: { amount: number; speed: number }; // pull a voice toward the key of the song
   marks?: Mark[];
   fix?: NoteFix[];
+  clipMarks?: ClipMark[];
   takes?: Take[];
   take?: number; // the take the clip shows and edits
   comp?: { at: number; take: number }[]; // from beat `at` on, play this take

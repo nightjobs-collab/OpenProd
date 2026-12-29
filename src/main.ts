@@ -22,7 +22,9 @@ import { keys as kbd, noteOff, noteOn, setSustain, allNotesOff } from "./ui/keyb
 import { clearAreas, comboOf, findKey } from "./ui/actions.ts";
 import { hints, shell } from "./ui/shell.ts";
 import { studioActions } from "./ui/studio.ts";
-import { finishRecord } from "./ui/recording.ts";
+import { finishRecord, rec } from "./ui/recording.ts";
+import { anyDeckRecording } from "./ui/dj.ts";
+import { shouldGuardClose } from "./core/close-guard.ts";
 import { addTrack } from "./ui/session.ts";
 import { demoProject, type Project } from "./core/project.ts";
 import { position } from "./core/time.ts";
@@ -220,6 +222,13 @@ async function start() {
     button(h("span", null, needle(false), "Start the studio"), e => open("studio", e), { class: "big studio-entry" })));
   syncRecords(root);
 }
+
+// Ask before closing or reloading while a take is open or a save has failed.
+addEventListener("beforeunload", (e) => {
+  if (!shouldGuardClose(rec.on || rec.busy || anyDeckRecording(), app.status === "Save failed")) return;
+  e.preventDefault();
+  e.returnValue = "";
+});
 
 installErrorHandlers();
 installOffline();

@@ -44,6 +44,7 @@ export function stash(a: ClipAudio) {
   k.s = a.s; k.off = a.off;
   if (a.marks?.length) k.marks = a.marks; else delete k.marks;
   if (a.fix?.length) k.fix = a.fix; else delete k.fix;
+  if (a.clipMarks?.length) k.clipMarks = a.clipMarks; else delete k.clipMarks;
 }
 export function useTake(a: ClipAudio, i: number) { stash(a); loadTake(a, i); }
 export function loadTake(a: ClipAudio, i: number) {
@@ -52,6 +53,7 @@ export function loadTake(a: ClipAudio, i: number) {
   a.take = i; a.s = k.s; a.off = k.off;
   if (k.marks) a.marks = k.marks; else delete a.marks;
   if (k.fix) a.fix = k.fix; else delete a.fix;
+  if (k.clipMarks) a.clipMarks = k.clipMarks; else delete a.clipMarks;
 }
 // Plays take `take` between two beats and leaves the rest of the clip as it was.
 export function paintComp(a: ClipAudio, len: number, from: number, to: number, take: number) {
@@ -83,7 +85,7 @@ export function partsOf(a: ClipAudio, len: number): Part[] {
   return a.comp.flatMap((c, i) => {
     const to = Math.min(len, a.comp![i + 1]?.at ?? len), k = a.takes![c.take];
     if (!k || to <= c.at) return [];
-    return [{ from: c.at, to, take: c.take, audio: c.take === me ? a : { ...a, s: k.s, off: k.off, marks: k.marks, fix: k.fix } }];
+    return [{ from: c.at, to, take: c.take, audio: c.take === me ? a : { ...a, s: k.s, off: k.off, marks: k.marks, fix: k.fix, clipMarks: k.clipMarks } }];
   });
 }
 

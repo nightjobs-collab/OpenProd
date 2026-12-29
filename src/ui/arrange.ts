@@ -381,7 +381,7 @@ function block(t: Track, pl: Placement, rows: Row[]) {
   const clip = clipOf(t, pl.clip), hue = safeHue(clip?.color ?? t.hue), a = clip?.audio;
   const cv = h("canvas", { class: "bcanvas" });
   const el = h("div", { class: `block ${picked.has(pl) ? "sel" : ""} ${a ? "audio" : ""}`, style: `left:${pl.start * view.zoom}px;width:${pl.len * view.zoom}px;--hue:${hue}` },
-    h("span", { class: "bname" }, clip?.name ?? "Missing clip", a?.takes && a.takes.length > 1 ? h("em", null, `${a.takes.length} takes`) : null, a?.tune ? h("em", null, "tuned") : null), cv,
+    h("span", { class: "bname" }, clip?.name ?? "Missing clip", a?.takes && a.takes.length > 1 ? h("em", null, `${a.takes.length} takes`) : null, a?.tune ? h("em", null, "tuned") : null, a?.clipMarks?.length ? h("em", { class: "clip-warn", title: "Clipped samples in this take" }, "clipped") : null), cv,
     h("div", { class: "grip l", title: "Drag to trim the start" }), h("div", { class: "grip", title: "Drag to trim or repeat" })) as HTMLElement & { pl?: Placement };
   el.pl = pl;
   const paint = () => { if (clip && el.isConnected) paintClip(cv, clip, pl, pl.len * view.zoom, cv.clientHeight || 30, getComputedStyle(cv).color); };
