@@ -21,38 +21,45 @@ test("people edit, undo, record and play one song together", async (t) => {
     await page.goto(url);
     await page.locator(".studio-entry").click();
     await page.waitForFunction(() => window.openprodApi);
-    all.push(page);
     return page;
   };
   const host = await enter("Ana", server.resolvedUrls.local[0]);
+  all.push(host);
   const panel = (page) => page.getByTitle("Work together").click(), close = (page) => page.locator(".together").getByTitle("Close").click();
-  const add = async (name, role = "Can edit") => {
+  const said = (page, text) => page.waitForFunction((s) => document.querySelector(".toast-msg")?.textContent?.includes(s), text);
+  const codeOf = async (p, selector) => {
+    await p.waitForFunction((s) => {
+      const el = document.querySelector(s);
+      return !!el && /^\d{3} \d{3} \d{3}$/.test(el.textContent?.trim() ?? "");
+    }, selector);
+    return (await p.locator(selector).last().textContent())?.trim();
+  };
+  // Invite one person and wait until both sides show the same safety code. The host dialog stays open.
+  const invite = async (name) => {
     await panel(host);
     await host.getByRole("button", { name: /^Invite someone/ }).click();
     const page = await enter(name, await host.getByLabel("Invite link").inputValue());
     await page.getByRole("button", { name: "Make my reply" }).click();
     await host.getByLabel("The reply").fill(await page.getByLabel("Your reply").inputValue());
-    const codeOf = async (p, selector) => {
-      await p.waitForFunction((s) => {
-        const el = document.querySelector(s);
-        return !!el && /^\d{3} \d{3} \d{3}$/.test(el.textContent?.trim() ?? "");
-      }, selector);
-      return (await p.locator(selector).last().textContent())?.trim();
-    };
-    const hostCode = await codeOf(host, ".together .person .code");
+    const hostCode = await codeOf(host, ".together .person.pending .code");
     const guestCode = await codeOf(page, ".together .safety-code");
     assert.equal(hostCode, guestCode);
+    return page;
+  };
+  const add = async (name, role = "Can edit") => {
+    const page = await invite(name);
     if (role === "Can view") await host.getByLabel(`Role for ${name}`).selectOption({ label: "Can view" });
     await host.getByRole("button", { name: "Approve" }).click();
     await page.waitForFunction(() => openprod.shared);
     await close(host);
+    all.push(page);
     return page;
   };
-  const settle = async () => {
+  const settle = async (pages = all) => {
     let songs;
     for (let i = 0; i < 30; i++) {
       await host.waitForTimeout(200);
-      songs = await Promise.all(all.map((p) => p.evaluate(() => JSON.parse(JSON.stringify(openprod.project)))));
+      songs = await Promise.all(pages.map((p) => p.evaluate(() => JSON.parse(JSON.stringify(openprod.project)))));
       if (new Set(songs.map(hash)).size === 1) return songs[0];
     }
     assert.fail("The songs differ");
@@ -85,10 +92,57 @@ test("people edit, undo, record and play one song together", async (t) => {
   assert.ok(Math.max(...at) - Math.min(...at) < 0.12, at.join(" "));
   await cleo.evaluate(() => openprodApi.stop());
   await host.waitForFunction(() => !openprod.engine.playing);
-  // The host leaves. The others keep the song.
+  // Deny a join. The guest stays on their own song.
+  const dana = await invite("Dana");
+  await host.locator(".together .person.pending", { hasText: "Dana" }).getByRole("button", { name: "Deny" }).click();
+  await Promise.all([said(host, "Dana was not approved"), said(dana, "The host did not approve this join. You keep your own song.")]);
+  await dana.waitForFunction(() => !openprod.shared);
+  assert.equal(await host.locator(".together .person.pending", { hasText: "Dana" }).count(), 0);
+  await close(host);
+  // Approve a guest as Can view. Their edits go back to the host copy and never reach the host.
+  const eve = await add("Eve", "Can view");
+  await said(eve, "You joined in view only mode.");
   await panel(host);
+  assert.equal(await host.getByLabel("Role for Eve").inputValue(), "view");
+  const hostVol = await host.evaluate(() => openprod.project.tracks[1].vol);
+  await eve.evaluate(() => { openprod.checkpoint(); openprod.project.tracks[1].vol = -33; openprod.changed({ mix: true }); });
+  await eve.waitForFunction((v) => openprod.project.tracks[1].vol === v, hostVol);
+  assert.equal(await host.evaluate(() => openprod.project.tracks[1].vol), hostVol);
+  await settle();
+  // A role change to Can edit lets the guest change the shared song.
+  await host.getByLabel("Role for Eve").selectOption({ label: "Can edit" });
+  await said(eve, "The host changed your role to Can edit.");
+  assert.equal(await host.getByLabel("Role for Eve").inputValue(), "edit");
+  await eve.evaluate(() => { openprod.checkpoint(); openprod.project.tracks[2].pan = -0.25; openprod.changed({ mix: true }); });
+  await host.waitForFunction(() => openprod.project.tracks[2].pan === -0.25);
+  assert.equal((await settle()).tracks[2].pan, -0.25);
+  // A role change back to Can view reverts a fresh local edit.
+  await host.getByLabel("Role for Eve").selectOption({ label: "Can view" });
+  await said(eve, "The host changed your role to Can view.");
+  assert.equal(await host.getByLabel("Role for Eve").inputValue(), "view");
+  await eve.evaluate(() => { openprod.checkpoint(); openprod.project.tracks[2].pan = 0.9; openprod.changed({ mix: true }); });
+  await eve.waitForFunction(() => openprod.project.tracks[2].pan === -0.25);
+  assert.equal(await host.evaluate(() => openprod.project.tracks[2].pan), -0.25);
+  await panel(eve);
+  assert.match(await eve.locator(".together").innerText(), /You can view this song/);
+  await close(eve);
+  // Remove a guest. They keep their copy and stop receiving later edits.
+  await host.locator(".together .person", { hasText: "Eve" }).getByRole("button", { name: "Remove" }).click();
+  await Promise.all([said(host, "Eve was removed"), said(eve, "The host removed you. You keep a copy of the song.")]);
+  await eve.waitForFunction(() => !openprod.shared);
+  const eveSong = await eve.evaluate(() => JSON.parse(JSON.stringify(openprod.project)));
+  assert.equal(await host.locator(".together .person", { hasText: "Eve" }).count(), 0);
+  all.splice(all.indexOf(eve), 1);
+  await host.evaluate(() => { openprod.checkpoint(); openprod.project.tracks[3].vol = -17; openprod.changed({ mix: true }); });
+  assert.equal((await settle()).tracks[3].vol, -17);
+  assert.equal(hash(await eve.evaluate(() => openprod.project)), hash(eveSong));
+  // The host leaves. The others keep the song and get the host-end message.
+  const beforeLeave = await settle();
   await host.getByRole("button", { name: "Leave", exact: true }).click();
-  await ben.waitForFunction(() => !openprod.shared);
-  assert.equal(await ben.evaluate(() => openprod.project.tracks.length), 5);
+  await Promise.all([said(host, "You stopped sharing"), said(ben, "The host ended the session. You keep a copy of the song."), said(cleo, "The host ended the session. You keep a copy of the song.")]);
+  await Promise.all([host, ben, cleo].map((p) => p.waitForFunction(() => !openprod.shared)));
+  assert.equal(await ben.evaluate(() => openprod.project.tracks.length), beforeLeave.tracks.length);
+  const kept = await Promise.all([ben, cleo].map((p) => p.evaluate(() => JSON.parse(JSON.stringify(openprod.project)))));
+  assert.ok(kept.every((p) => hash(p) === hash(beforeLeave)));
   assert.deepEqual(errors, []);
 });
