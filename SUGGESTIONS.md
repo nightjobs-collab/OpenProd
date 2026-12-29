@@ -13,7 +13,7 @@ OpenProd already does many hard things well: projects stay on the device, import
 | 3 | Make save health visible and add recovery mode | Prevent quiet data loss | Medium | Done |
 | 4 | Add a full device backup and restore | Protect the DJ library and settings too | Large | Done |
 | 5 | Catch errors globally and add a report the user can copy | Turn silent failures into useful reports | Medium | Done |
-| 6 | Watch audio state and device changes | Recover from sleep, interruptions and unplugged devices | Medium | Open |
+| 6 | Watch audio state and device changes | Recover from sleep, interruptions and unplugged devices | Medium | Done |
 | 7 | Fix offline caching and the offline fallback | Avoid broken scripts and stale files offline | Small | Open |
 | 8 | Add limits, progress and cancel to large imports and exports | Avoid freezes and out-of-memory failures | Medium | Done |
 | 9 | Use the existing recording peak data to warn about clipping | Catch bad takes before they enter the song | Small | Open |
@@ -114,6 +114,8 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 **Done when.** A user can see that audio stopped and can try to resume it in one click. The app says when a reload is the only fix.
 
+**Status.** Done. The audio watcher listens for `statechange`, `visibilitychange` and `devicechange`. A banner says **Audio stopped** with **Resume** for suspended or interrupted audio. A sample rate change or closed context says to reload and offers **Reload**. Device changes refresh outputs and check open inputs. A missing input is marked **Not connected**. Tested in Chromium with paused, interrupted and changed-rate states and device refresh. Real iOS Safari and Bluetooth hardware still need a manual check.
+
 ### 3.3 Fix offline caching and the offline fallback
 
 **Current gap.** `public/sw.js` caches every same-origin response, including errors. It never removes old caches. When any request fails, it returns the cached home page, even for a script or style request. That can make a missing module load as HTML and fail with a confusing error.
@@ -150,4 +152,4 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 ## Suggested first change
 
-Items 1.1, 1.2, 2.1, 2.2, 2.3 and 3.1 are done. Next, do 3.3 so offline use fails clearly. The remaining items keep the same order unless new code adds a more urgent gap.
+Items 1.1, 1.2, 2.1, 2.2, 2.3, 3.1 and 3.2 are done. Next, do 3.3 so offline use fails clearly. The remaining items keep the same order unless new code adds a more urgent gap.

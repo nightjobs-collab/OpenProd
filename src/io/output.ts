@@ -31,7 +31,7 @@ export class Outputs {
     this.ctx = ctx;
     master.disconnect(ctx.destination);
     this.feed("main", master, "ch:0");
-    navigator.mediaDevices?.addEventListener?.("devicechange", () => void this.refresh());
+    // The audio watcher refreshes outputs and inputs together on device changes.
   }
 
   on(f: () => void) { this.listeners.add(f); return () => { this.listeners.delete(f); }; }

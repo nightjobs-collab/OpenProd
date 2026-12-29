@@ -6,6 +6,14 @@
 - On iPhone and iPad, turn off silent mode (the switch on the side), or use headphones.
 - Check that the track is on and not muted by a solo on another track.
 
+## Audio stopped after sleep or a device change
+
+- Look for the **Audio stopped** banner above the studio and choose **Resume**.
+- If the banner says a reload is needed, the sample rate changed or the audio device closed. Save or wait for autosave, then choose **Reload**.
+- On Bluetooth headsets or speakers, reconnect the device, reload, and choose the output again in the gear audio settings.
+- If the gear says an input is **Not connected**, choose another input on the audio track and press **Check the level**.
+- On iPhone and iPad, close other apps that use audio, then return to the browser and choose **Resume**.
+
 ## Crackles or dropouts
 
 - Close other heavy tabs and apps.

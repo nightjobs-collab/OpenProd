@@ -1,6 +1,7 @@
 import { lastSong } from "../io/songs.ts";
 import { songBar } from "./songBar.ts";
 import { saveBanner } from "./saveHealth.ts";
+import { audioBanner } from "./audioWatch.ts";
 import { app } from "./app.ts";
 import { h, icon } from "./dom.ts";
 import { isBeat, rows } from "./beat.ts";
@@ -134,6 +135,7 @@ export function beatView(appearance: () => void) {
     h("header", null, wordmark(eng.playing), h("span", null, "Simple"),
       h("button", { class: "simple-theme", title: "Appearance and themes", "aria-label": "Appearance and themes", onclick: appearance }, icon("palette")), modeButton()),
     saveBanner(),
+    audioBanner(),
     songBar(),
     h("main", null,
       h("div", { class: "beat-title" }, h("h1", null, "Beat grid"),
