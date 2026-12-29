@@ -14,7 +14,7 @@ OpenProd already does many hard things well: projects stay on the device, import
 | 4 | Add a full device backup and restore | Protect the DJ library and settings too | Large | Done |
 | 5 | Catch errors globally and add a report the user can copy | Turn silent failures into useful reports | Medium | Done |
 | 6 | Watch audio state and device changes | Recover from sleep, interruptions and unplugged devices | Medium | Done |
-| 7 | Fix offline caching and the offline fallback | Avoid broken scripts and stale files offline | Small | Open |
+| 7 | Fix offline caching and the offline fallback | Avoid broken scripts and stale files offline | Small | Done |
 | 8 | Add limits, progress and cancel to large imports and exports | Avoid freezes and out-of-memory failures | Medium | Done |
 | 9 | Use the existing recording peak data to warn about clipping | Catch bad takes before they enter the song | Small | Open |
 | 10 | Verify people and add simple roles when working together | Reduce impersonation and unwanted edits | Medium | Open |
@@ -124,6 +124,8 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 **Done when.** Offline mode loads the cached app or shows a clear offline page, and a missing asset still fails as an asset.
 
+**Status.** Done. `public/sw.js` uses versioned cache `openprod-v3`, caches only successful same-origin GET responses, removes older `openprod-` caches on activation, and falls back to cached pages only for navigation. Other offline misses reject as normal network errors. A cached offline page covers cold navigation without a shell. The app shows an **Offline** notice while `navigator.onLine` is false and an **Update ready** notice with **Reload** when a new worker is waiting. Reload sends `SKIP_WAITING` and reloads on `controllerchange`. Worker tests, notice UI tests and a Chromium offline reload check cover caching, pruning, navigation fallback, offline asset failure and offline load. A real browser update-ready click and phone offline checks still need a manual check.
+
 ## 4. Smoother everyday use
 
 ### 4.1 Verify people and add simple roles when working together
@@ -152,4 +154,4 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 ## Suggested first change
 
-Items 1.1, 1.2, 2.1, 2.2, 2.3, 3.1 and 3.2 are done. Next, do 3.3 so offline use fails clearly. The remaining items keep the same order unless new code adds a more urgent gap.
+Items 1.1, 1.2, 2.1, 2.2, 2.3, 3.1, 3.2 and 3.3 are done. Next, do 2.4 so bad takes do not slip into the song. The remaining items keep the same order unless new code adds a more urgent gap.

@@ -33,6 +33,7 @@ import { layout } from "./ui/layout.ts";
 import { joinFromLink } from "./ui/together.ts";
 import { installErrorHandlers } from "./ui/errorLog.ts";
 import { installAudioWatch } from "./ui/audioWatch.ts";
+import { installOffline } from "./ui/offline.ts";
 
 function render() {
   const root = document.getElementById("app")!;
@@ -216,8 +217,8 @@ async function start() {
     choices(open),
     button(h("span", null, needle(false), "Start the studio"), e => open("studio", e), { class: "big studio-entry" })));
   syncRecords(root);
-  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 
 installErrorHandlers();
+installOffline();
 start();
