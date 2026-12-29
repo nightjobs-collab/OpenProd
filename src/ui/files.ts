@@ -28,6 +28,7 @@ import { limit } from "../master/limiter.ts";
 import { progressDialog, type ProgressHandle } from "./progress.ts";
 import { errorLog } from "../io/error-log.ts";
 import { openErrorLog } from "./errorLog.ts";
+import { screenWakeSection } from "./screenWake.ts";
 
 export const bridge = new Bridge();
 const chans = (b: AudioBuffer) => [b.getChannelData(0), b.numberOfChannels > 1 ? b.getChannelData(1) : b.getChannelData(0)];
@@ -240,6 +241,7 @@ export function settingsPanel(onClose: () => void): HTMLElement {
       h("p", { class: "muted sm" }, `Sample rate ${app.ctx.sampleRate} Hz, output latency ${Math.round(((app.ctx.outputLatency || 0) + app.ctx.baseLatency) * 1000)} ms.`),
       mainOutput(), button("Headphones and mixer outputs", () => { onClose(); void openOutputs(); }, { class: "sm" })),
     recordingSection(),
+    h("section", null, h("h3", null, "Screen"), screenWakeSection()),
     h("section", null, h("h3", null, "MIDI"),
       !m.access ? button("Connect MIDI devices", async () => { await m.init(); if (m.error) toast(m.error, "error"); app.render(); }) : h("div", null,
         h("div", { class: "glabel" }, "Inputs"),

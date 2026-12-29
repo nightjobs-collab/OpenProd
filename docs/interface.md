@@ -138,6 +138,12 @@ If the sample rate changes or the browser closes the audio device, the banner sa
 
 A device change also checks outputs and inputs again. If the chosen output is gone, OpenProd uses the system default and marks the old choice **Not connected right now** in the audio settings. If an open input is gone, OpenProd closes it, says so, and marks it **Not connected**. Choose another input and press **Check the level**.
 
+### Screen during playback and recording
+
+While a song, DJ deck or recording runs, OpenProd asks the browser to keep the screen on. This uses the browser screen wake lock, a feature that keeps the screen on. The lock is released when playback and recording stop, or when the page goes to the background. It is requested again when the page becomes visible and the work is still active.
+
+If the browser blocks the request, OpenProd shows no banner or toast. Open the gear settings and look under **Screen** to see the state. Choose **Try again** there to ask again. Some phones can still dim or lock the screen in battery saver mode.
+
 ### Earlier versions and recovery
 
 Open the folder menu and choose **Earlier versions**. OpenProd keeps copies of a song while you work, and every time you press Save. Open one to go back to it. Undo returns to where you were. If history cannot be read or written, the dialog and the backup health row say so.

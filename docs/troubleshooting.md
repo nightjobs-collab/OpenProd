@@ -14,6 +14,13 @@
 - If the gear says an input is **Not connected**, choose another input on the audio track and press **Check the level**.
 - On iPhone and iPad, close other apps that use audio, then return to the browser and choose **Resume**.
 
+## The screen turns off during playback or recording
+
+- OpenProd asks the browser to keep the screen on while a song, DJ deck or recording runs. This needs a browser with screen wake lock, on https or localhost.
+- If the screen still turns off, open the gear settings and look under **Screen**. If it says the request is blocked, allow wake lock for the site in the browser settings and choose **Try again**.
+- Battery saver mode and some phone settings can still lock the screen.
+- When playback and recording stop, OpenProd releases the lock and the screen can sleep again.
+
 ## Crackles or dropouts
 
 - Close other heavy tabs and apps.

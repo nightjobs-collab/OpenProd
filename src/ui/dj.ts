@@ -475,6 +475,7 @@ const deckColor = (i: number) => deckColors()[i];
 const deckStyle = (i: number) => `--deck:${deckColor(i)};--on-deck:${textOn(deckColor(i))}`;
 
 export const anyDeckPlaying = () => dj.decks.some((d) => d.playing);
+export const anyDeckRecording = () => !!dj.rec?.recording;
 
 // The deck that this one goes with: the master, else another playing deck, first one that sets its own tempo.
 function leaderFor(d: Deck) {

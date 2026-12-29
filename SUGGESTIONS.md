@@ -18,7 +18,7 @@ OpenProd already does many hard things well: projects stay on the device, import
 | 8 | Add limits, progress and cancel to large imports and exports | Avoid freezes and out-of-memory failures | Medium | Done |
 | 9 | Use the existing recording peak data to warn about clipping | Catch bad takes before they enter the song | Small | Open |
 | 10 | Verify people and add simple roles when working together | Reduce impersonation and unwanted edits | Medium | Done |
-| 11 | Keep the screen awake during playback and recording | Stop the device from sleeping during a set or take | Small | Open |
+| 11 | Keep the screen awake during playback and recording | Stop the device from sleeping during a set or take | Small | Done |
 | 12 | Add a recovery bin for deleted songs | Make a mistaken delete reversible | Small | Open |
 | 13 | Tighten the network policy around plugins | Limit what a bad page or plugin can load | Large | Open |
 
@@ -146,6 +146,8 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 **Done when.** The screen stays on while the transport runs and normal sleep returns after stop.
 
+**Status.** Done. A wake lock controller requests the screen lock when the studio transport runs or a recording is on, including DJ decks and DJ mix recording. It releases the lock when work stops, releases it when the page is hidden, and requests it again when the page becomes visible while work is still active. A denied request shows no banner or toast. The gear settings has a **Screen** section with the state and **Try again**. Tests cover the lock request, release on stop, visibility changes, denial, retry and late requests. Real phone screen sleep and the browser UI need a manual check.
+
 ### 4.3 Make error messages name the next step
 
 **Current gap.** Many messages say what failed but not what to do, such as **Could not decode that file** and **The connection did not work**. The new error log will help, but the first message still needs to be useful.
@@ -156,4 +158,4 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 ## Suggested first change
 
-Items 1.1, 1.2, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3 and 4.1 are done. Next, do 2.4 so bad takes do not slip into the song. The remaining items keep the same order unless new code adds a more urgent gap.
+Items 1.1, 1.2, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3, 4.1 and 4.2 are done. Next, do 2.4 so bad takes do not slip into the song. The remaining items keep the same order unless new code adds a more urgent gap.

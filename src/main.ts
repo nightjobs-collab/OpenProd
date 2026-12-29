@@ -33,6 +33,7 @@ import { layout } from "./ui/layout.ts";
 import { joinFromLink } from "./ui/together.ts";
 import { installErrorHandlers } from "./ui/errorLog.ts";
 import { installAudioWatch } from "./ui/audioWatch.ts";
+import { installScreenWake } from "./ui/screenWake.ts";
 import { installOffline } from "./ui/offline.ts";
 
 function render() {
@@ -118,6 +119,7 @@ async function start() {
       const wait = reducedMotion() || route !== "studio" ? 0 : 950;
       await Promise.all([route === "recovery" ? app.boot({ recovery: true }) : app.boot(), new Promise(r => setTimeout(r, wait))]);
       installAudioWatch();
+      installScreenWake();
     } catch (e) {
       setDrop(false);
       intro.classList.remove("dropping");
