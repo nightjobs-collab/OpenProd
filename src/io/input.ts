@@ -1,4 +1,5 @@
 import { Recorder } from "../core/recorder.ts";
+import { inputLost } from "./audio-watch.ts";
 
 // The microphone or audio interface, with the browser's voice processing turned off.
 export class AudioIn {
@@ -46,6 +47,16 @@ export class AudioIn {
     this.node?.disconnect(); this.out?.disconnect();
     for (const t of this.stream?.getTracks() ?? []) t.stop();
     this.stream = null; this.node = null; this.out = null; this.meter = null;
+  }
+
+  // After a device change, close an input that is gone so the UI can ask for another.
+  async refresh(): Promise<boolean> {
+    if (!this.stream) return false;
+    const ended = this.stream.getTracks().some((t) => t.readyState === "ended");
+    const devices = await AudioIn.devices();
+    if (!inputLost(this.device, devices, ended)) return false;
+    this.close();
+    return true;
   }
 
   // Seconds between a sound played and the same sound arriving, as the browser reports it.

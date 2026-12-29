@@ -130,6 +130,14 @@ Open **Error log** in the folder menu or in the gear settings. It keeps the last
 
 Uncaught errors and unhandled promise rejections go to the same log and show a short error message.
 
+### Audio stops and device changes
+
+When the browser pauses or interrupts audio, for example after sleep, another app takes the output, or a Bluetooth device changes, a banner above the studio says **Audio stopped**. Choose **Resume** to start sound again.
+
+If the sample rate changes or the browser closes the audio device, the banner says a reload is needed and offers **Reload**. Save or let autosave finish before you reload.
+
+A device change also checks outputs and inputs again. If the chosen output is gone, OpenProd uses the system default and marks the old choice **Not connected right now** in the audio settings. If an open input is gone, OpenProd closes it, says so, and marks it **Not connected**. Choose another input and press **Check the level**.
+
 ### Earlier versions and recovery
 
 Open the folder menu and choose **Earlier versions**. OpenProd keeps copies of a song while you work, and every time you press Save. Open one to go back to it. Undo returns to where you were. If history cannot be read or written, the dialog and the backup health row say so.

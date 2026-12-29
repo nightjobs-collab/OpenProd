@@ -16,6 +16,9 @@ export const saveRecPrefs = () => localStorage.setItem(KEY, JSON.stringify(recPr
 
 let input: AudioIn | null = null;
 export const audioIn = () => (input ??= new AudioIn(app.ctx));
+export async function refreshAudioInput(): Promise<boolean> {
+  return input ? input.refresh() : false;
+}
 
 export const rec: { on: boolean; busy: boolean; track: string; start: number; loop: number; peaks: number[]; notes: boolean } = { on: false, busy: false, track: "", start: 0, loop: 0, peaks: [], notes: false };
 let take: { recorder: Recorder; zero: number; delay: number } | null = null;

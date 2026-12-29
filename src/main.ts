@@ -32,6 +32,7 @@ import { elapsed, markSessionStart, uncleanStart } from "./io/save-health.ts";
 import { layout } from "./ui/layout.ts";
 import { joinFromLink } from "./ui/together.ts";
 import { installErrorHandlers } from "./ui/errorLog.ts";
+import { installAudioWatch } from "./ui/audioWatch.ts";
 
 function render() {
   const root = document.getElementById("app")!;
@@ -115,6 +116,7 @@ async function start() {
       // Unlock Web Audio in the user gesture. Opening the studio does not play a song.
       const wait = reducedMotion() || route !== "studio" ? 0 : 950;
       await Promise.all([route === "recovery" ? app.boot({ recovery: true }) : app.boot(), new Promise(r => setTimeout(r, wait))]);
+      installAudioWatch();
     } catch (e) {
       setDrop(false);
       intro.classList.remove("dropping");

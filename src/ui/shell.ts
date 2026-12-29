@@ -26,6 +26,7 @@ import { sessionView } from "./session.ts";
 import { beatView, modeButton, simple } from "./simple.ts";
 import { songBar } from "./songBar.ts";
 import { saveBanner } from "./saveHealth.ts";
+import { audioBanner } from "./audioWatch.ts";
 import { seek, view as timeline } from "./arrange.ts";
 import { toggleLoop } from "./studio.ts";
 import { sigItems, sigNow } from "./tempo.ts";
@@ -156,7 +157,7 @@ export function shell(): HTMLElement {
       button(icon("gear"), () => bar.toggle("settings"), { class: "tbtn ghost", title: "MIDI, audio, OSC and other apps" })));
   const showBrowser = browser.open && app.view !== "dj" && app.view !== "master";
   const showKeys = kbd.open && app.view !== "dj" && app.view !== "master";
-  return h("div", { class: `app nav-${layout.nav} ${app.engine.playing || anyDeckPlaying() ? "playing-any" : ""} ${rec.on ? "recording" : ""}` }, top, saveBanner(),
+  return h("div", { class: `app nav-${layout.nav} ${app.engine.playing || anyDeckPlaying() ? "playing-any" : ""} ${rec.on ? "recording" : ""}` }, top, saveBanner(), audioBanner(),
     side ? null : nav(),
     h("div", { class: "body" }, side ? h("div", { class: "rail" }, nav()) : null,
       h("div", { class: `work ${showBrowser ? `with-browser sounds-${layout.sounds}` : ""}` }, showBrowser ? browserView() : null, center())),

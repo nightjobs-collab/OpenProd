@@ -153,7 +153,12 @@ const holdButton = (p: SamplerParams) => button("Hold long notes", () => { app.c
 function audioPanel(t: Track, p: AudioParams) {
   const list = select(p.input, [["", "Default input"]], (v) => { p.input = v; app.changed({ render: false }); void listen(); });
   list.setAttribute("aria-label", "Input");
-  void AudioIn.devices().then((ds) => { for (const d of ds) list.append(h("option", { value: d.id, selected: d.id === p.input }, d.name)); });
+  void AudioIn.devices().then((ds) => {
+    list.replaceChildren(h("option", { value: "" }, "Default input"));
+    if (p.input && !ds.some((d) => d.id === p.input)) list.append(h("option", { value: p.input }, "Not connected"));
+    for (const d of ds) list.append(h("option", { value: d.id }, d.name));
+    list.value = p.input;
+  });
   const mic = audioIn(), level = h("div", { class: "in-meter" });
   const listen = async () => {
     try { await mic.start(p.input, p.mono); monitor(t); app.render(); } catch (e) { toast(e instanceof Error ? e.message : String(e), "error"); }
