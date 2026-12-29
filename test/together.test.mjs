@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { apply, canon, diff, Guest, hash, Host } from "../src/core/together.ts";
+import { apply, canSendEdit, canon, diff, Guest, hash, Host } from "../src/core/together.ts";
 import { demoProject, newTrack } from "../src/core/project.ts";
 import { parseProject } from "../src/io/songs.ts";
 
@@ -106,4 +106,28 @@ test("a guest who lost an edit gets the song again, and a bad edit goes nowhere"
   while (pump(true));
   assert.equal(people[0].song.bpm, 99);
   same(g.song, people[0].song);
+});
+
+test("only an approved editor can send edits", () => {
+  assert.equal(canSendEdit(undefined), false);
+  assert.equal(canSendEdit({ role: "edit", ready: false }), false);
+  assert.equal(canSendEdit({ role: "view", ready: true }), false);
+  assert.equal(canSendEdit({ role: "edit", ready: true }), true);
+});
+
+test("a view-only guest does not send edits and goes back to the host song", () => {
+  const { people, guests: [g], host, pump } = room(1, 4);
+  pump(true);
+  people[0].song.tracks[0].vol = -12; host.flush();
+  while (pump(true));
+  const server = hash(people[0].song);
+  g.guest.setRole("view");
+  g.song.tracks[0].vol = -30;
+  g.guest.flush();
+  assert.equal(g.out.length, 0, "a view-only guest sent an edit");
+  same(g.song, people[0].song);
+  people[0].song.bpm = 96; people[0].song.tracks[0].vol = -8; host.flush();
+  while (pump(true));
+  same(g.song, people[0].song);
+  assert.notEqual(server, hash(people[0].song));
 });

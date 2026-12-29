@@ -26,12 +26,24 @@ test("people edit, undo, record and play one song together", async (t) => {
   };
   const host = await enter("Ana", server.resolvedUrls.local[0]);
   const panel = (page) => page.getByTitle("Work together").click(), close = (page) => page.locator(".together").getByTitle("Close").click();
-  const add = async (name) => {
+  const add = async (name, role = "Can edit") => {
     await panel(host);
     await host.getByRole("button", { name: /^Invite someone/ }).click();
     const page = await enter(name, await host.getByLabel("Invite link").inputValue());
     await page.getByRole("button", { name: "Make my reply" }).click();
     await host.getByLabel("The reply").fill(await page.getByLabel("Your reply").inputValue());
+    const codeOf = async (p, selector) => {
+      await p.waitForFunction((s) => {
+        const el = document.querySelector(s);
+        return !!el && /^\d{3} \d{3} \d{3}$/.test(el.textContent?.trim() ?? "");
+      }, selector);
+      return (await p.locator(selector).last().textContent())?.trim();
+    };
+    const hostCode = await codeOf(host, ".together .person .code");
+    const guestCode = await codeOf(page, ".together .safety-code");
+    assert.equal(hostCode, guestCode);
+    if (role === "Can view") await host.getByLabel(`Role for ${name}`).selectOption({ label: "Can view" });
+    await host.getByRole("button", { name: "Approve" }).click();
     await page.waitForFunction(() => openprod.shared);
     await close(host);
     return page;

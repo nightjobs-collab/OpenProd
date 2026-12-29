@@ -17,7 +17,7 @@ OpenProd already does many hard things well: projects stay on the device, import
 | 7 | Fix offline caching and the offline fallback | Avoid broken scripts and stale files offline | Small | Done |
 | 8 | Add limits, progress and cancel to large imports and exports | Avoid freezes and out-of-memory failures | Medium | Done |
 | 9 | Use the existing recording peak data to warn about clipping | Catch bad takes before they enter the song | Small | Open |
-| 10 | Verify people and add simple roles when working together | Reduce impersonation and unwanted edits | Medium | Open |
+| 10 | Verify people and add simple roles when working together | Reduce impersonation and unwanted edits | Medium | Done |
 | 11 | Keep the screen awake during playback and recording | Stop the device from sleeping during a set or take | Small | Open |
 | 12 | Add a recovery bin for deleted songs | Make a mistaken delete reversible | Small | Open |
 | 13 | Tighten the network policy around plugins | Limit what a bad page or plugin can load | Large | Open |
@@ -136,6 +136,8 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 **Done when.** A host can check who joined, limit what they can do and remove them. Both users can confirm the same connection code.
 
+**Status.** Done. Each connection shows a nine-digit safety code made from the two connection fingerprints, in the same order on both computers. A new guest waits in **Work together** until the host approves the join. The host can choose **Can edit** or **Can view** before or after approval, change the role later, deny a join, or remove a person. View-only guests do not send edits and go back to the host copy if they change something locally. When the host ends the session, guests get a message and keep a local copy. Tests cover the safety code, the role gate and view-only sync. The browser together test now goes through approval and code comparison, but it could not run here because the cloud browser was unavailable.
+
 ### 4.2 Keep the screen awake during playback and recording
 
 **Current gap.** The app does not request a screen wake lock. A phone or tablet can sleep during a DJ set, a recording or a long listen.
@@ -154,4 +156,4 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 ## Suggested first change
 
-Items 1.1, 1.2, 2.1, 2.2, 2.3, 3.1, 3.2 and 3.3 are done. Next, do 2.4 so bad takes do not slip into the song. The remaining items keep the same order unless new code adds a more urgent gap.
+Items 1.1, 1.2, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3 and 4.1 are done. Next, do 2.4 so bad takes do not slip into the song. The remaining items keep the same order unless new code adds a more urgent gap.

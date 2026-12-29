@@ -1,29 +1,33 @@
 import { app, type View } from "./app.ts";
-import { button, h, icon, toast } from "./dom.ts";
+import { button, h, icon, select, toast } from "./dom.ts";
 import { VIEW_INFO } from "./views.ts";
 import { SITE } from "../brand.ts";
 import { timeMap } from "../core/time.ts";
-import { Guest, Host, type Desk, type Edit, type Op } from "../core/together.ts";
+import { canSendEdit, Guest, Host, type Desk, type Edit, type Op, type Role } from "../core/together.ts";
 import { codeIn, invite, join, type Line } from "../io/peer.ts";
 import { parseProject } from "../io/songs.ts";
 import { library } from "../dj/library.ts";
 import type { Project } from "../core/project.ts";
 
 // Several people in one song, each on their own computer, joined directly to the one who invites.
-type Person = { id: string; name: string; hue: number; track: string; view: string };
-type Msg = Edit | { t: "hi"; name: string } | { t: "you"; id: string } | { t: "here"; name: string; track: string; view: string } | { t: "people"; list: Person[] }
+type Person = { id: string; name: string; hue: number; track: string; view: string; role: Role; ready: boolean; code?: string };
+type EndReason = "removed" | "denied" | "host";
+type Msg = Edit | { t: "hi"; name: string } | { t: "you"; id: string; role: Role } | { t: "end"; reason: EndReason }
+  | { t: "here"; name: string; track: string; view: string } | { t: "people"; list: Person[] }
   | { t: "want"; ids: string[] } | { t: "play"; beat: number; at: number } | { t: "stop" } | { t: "time"; at: number; host?: number };
 
 const NAME = "openprod-my-name", FAR = "openprod-join-far", BIG = 500e6;
+const ROLE_OPTIONS: [Role, string][] = [["edit", "Can edit"], ["view", "Can view"]];
 const lines = new Map<string, Line>(); // for a guest, just the host
 const asked = new Set<string>(), waiting = new Map<string, Set<string>>(); // recordings on their way, and who else waits for them
 let host: Host | null = null, guest: Guest | null = null, me = "", people: Person[] = [], timer = 0, ticks = 0, opened = 0, known = "", dialog: HTMLDialogElement | null = null;
 let held: (() => void)[] = [], pressing = false, playAlong = false, quiet = false, clock = 0, best = Infinity;
+let waitingHost = false, joined = false, myRole: Role = "edit", myCode = "";
 
 const myName = () => localStorage.getItem(NAME) || "Someone";
 const short = (v: unknown, n = 40) => (typeof v === "string" ? v.slice(0, n) : "");
-export const sharing = () => !!host || !!guest;
-export const others = () => people.filter((p) => p.id !== me);
+export const sharing = () => !!host || !!guest || waitingHost;
+export const others = () => people.filter((p) => p.id !== me && p.ready);
 // Marks of the people who are on a track right now.
 export const whoIsOn = (track: string) => others().filter((p) => p.track === track).map((p) => h("span", { class: "who", style: `--hue:${p.hue}`, title: `${p.name} is here` }, p.name.slice(0, 1).toUpperCase()));
 
@@ -79,40 +83,140 @@ async function took(id: string, blob: Blob) {
 // ---------- messages ----------
 
 const tell = (m: Msg, only?: string, not?: string) => { for (const [id, l] of lines) if ((!only || id === only) && id !== not) l.send(m); };
+const visiblePeople = (): Person[] => people.filter((p) => p.ready).map((p) => ({ ...p, code: undefined }));
+const tellPeople = () => { if (host) tell({ t: "people", list: visiblePeople() }); };
 const show = () => { app.render(); paint?.(); };
+
+function joinedNow() {
+  if (joined) return;
+  joined = true; waitingHost = false;
+  if (dialog) dialog.close();
+  toast(myRole === "view" ? "You joined in view only mode." : "You joined. You can edit the song.");
+  show();
+}
+
+function approve(id: string) {
+  if (!host) return;
+  const p = people.find((x) => x.id === id);
+  if (!p || p.ready) return;
+  p.ready = true;
+  tell({ t: "you", id, role: p.role }, id);
+  tellPeople();
+  host.welcome(id);
+  toast(`${p.name} joined`);
+  show();
+}
+
+function closeLater(id: string, line: Line) {
+  setTimeout(() => { if (lines.get(id) === line) { lines.delete(id); line.close(); } }, 200);
+}
+
+function deny(id: string) {
+  if (!host) return;
+  const p = people.find((x) => x.id === id);
+  if (!p || p.ready) return;
+  people = people.filter((x) => x.id !== id);
+  tell({ t: "end", reason: "denied" }, id);
+  const line = lines.get(id);
+  if (line) closeLater(id, line);
+  toast(`${p.name} was not approved`);
+  show();
+}
+
+function removePerson(id: string) {
+  if (!host) return;
+  const p = people.find((x) => x.id === id);
+  if (!p || !p.ready) return;
+  people = people.filter((x) => x.id !== id);
+  tell({ t: "end", reason: "removed" }, id);
+  tellPeople();
+  const line = lines.get(id);
+  if (line) closeLater(id, line);
+  toast(`${p.name} was removed`);
+  show();
+}
+
+function changeRole(id: string, role: Role) {
+  if (!host) return;
+  const p = people.find((x) => x.id === id);
+  if (!p || !p.ready || p.role === role) return;
+  p.role = role;
+  tell({ t: "you", id, role }, id);
+  tellPeople();
+  if (role === "view") host.welcome(id);
+  paint?.();
+}
 
 function hear(from: string, raw: unknown) {
   const m = raw as Msg, now = performance.now(); // the audio clock stands still while this runs
   if (!m || typeof m !== "object") return;
   // Edits wait while you hold the mouse, so nothing moves under your hand.
   if (["song", "edits", "edit", "state", "again"].includes(m.t)) {
-    const go = () => { if (host) host.receive(from, m as Edit); else guest?.receive(m as Edit); };
+    if (host) {
+      const p = people.find((x) => x.id === from);
+      if (!p || !p.ready) return;
+      if (m.t === "edit" && !canSendEdit(p)) return;
+    }
+    const go = () => {
+      if (host) host.receive(from, m as Edit);
+      else {
+        guest?.receive(m as Edit);
+        if ((m as Edit).t === "song") joinedNow();
+      }
+    };
     if (pressing) held.push(go); else go();
     return;
   }
   if (host) {
     const p = people.find((x) => x.id === from);
-    if (m.t === "hi" && !p) {
-      people.push({ id: from, name: short(m.name) || "Someone", hue: [200, 330, 90, 40, 270, 160][lines.size % 6], track: "", view: "" });
-      tell({ t: "you", id: from }, from);
-      host.welcome(from);
-      tell({ t: "people", list: people });
-      toast(`${people[people.length - 1].name} joined`);
+    if (m.t === "hi") {
+      if (p) return;
+      const person: Person = { id: from, name: short(m.name) || "Someone", hue: [200, 330, 90, 40, 270, 160][lines.size % 6], track: "", view: "", role: "edit", ready: false, code: "" };
+      people.push(person);
+      const line = lines.get(from);
+      if (line) {
+        void line.safety().then((code) => {
+          person.code = code || "Unavailable";
+          if (host && dialog) show();
+        }, () => {
+          person.code = "Unavailable";
+          if (host && dialog) show();
+        });
+      }
+      toast(`${person.name} wants to join`);
       show();
-    } else if (!p) return;
-    else if (m.t === "here") { Object.assign(p, { name: short(m.name) || p.name, track: short(m.track, 80), view: short(m.view, 20) }); tell({ t: "people", list: people }); redraw(); paint?.(); }
+      return;
+    }
+    if (!p || !p.ready) return;
+    if (m.t === "here") { Object.assign(p, { name: short(m.name) || p.name, track: short(m.track, 80), view: short(m.view, 20) }); tellPeople(); redraw(); paint?.(); }
     else if (m.t === "time") tell({ t: "time", at: Number(m.at), host: performance.now() }, from);
     else if (m.t === "play" || m.t === "stop") tell(m, undefined, from);
   } else {
-    if (m.t === "you") { me = m.id; guest = new Guest(me, desk, (e) => tell(e)); }
-    else if (m.t === "people" && Array.isArray(m.list)) { people = m.list.slice(0, 50).map((x) => ({ id: short(x.id), name: short(x.name) || "Someone", hue: Number(x.hue) || 0, track: short(x.track, 80), view: short(x.view, 20) })); redraw(); paint?.(); }
-    else if (m.t === "time" && m.host !== undefined) {
+    if (m.t === "end") {
+      const why = m.reason === "removed" ? "The host removed you. You keep a copy of the song."
+        : m.reason === "denied" ? "The host did not approve this join. You keep your own song."
+        : "The host ended the session. You keep a copy of the song.";
+      leave(why);
+      return;
+    }
+    if (m.t === "you" && typeof m.id === "string") {
+      const role: Role = m.role === "view" ? "view" : "edit";
+      const changed = !!guest && role !== myRole;
+      myRole = role; me = short(m.id) || me;
+      if (!guest) guest = new Guest(me, desk, (e) => tell(e), role);
+      else guest.setRole(role);
+      if (changed) toast(role === "view" ? "The host changed your role to Can view." : "The host changed your role to Can edit.");
+      if (dialog && sharing()) paint?.();
+    } else if (m.t === "people" && Array.isArray(m.list)) {
+      people = m.list.slice(0, 50).map((x) => ({ id: short(x.id), name: short(x.name) || "Someone", hue: Number(x.hue) || 0, track: short(x.track, 80), view: short(x.view, 20), role: x.role === "view" ? "view" : "edit", ready: true }));
+      redraw(); paint?.();
+    } else if (m.t === "time" && m.host !== undefined) {
       // The quickest answer tells the difference between the two clocks best.
       const trip = now - m.at;
       if (trip < best) { best = trip; clock = m.host + trip / 2 - now; }
     }
   }
-  if (m.t === "want" && Array.isArray(m.ids)) void give(from, m.ids);
+  if (m.t === "want" && Array.isArray(m.ids) && (!host || people.find((x) => x.id === from)?.ready)) void give(from, m.ids);
   if (m.t === "play" && playAlong && Number.isFinite(m.beat) && Number.isFinite(m.at)) {
     quiet = true;
     if (app.engine.playing) app.stop();
@@ -139,7 +243,7 @@ function tick() {
   const mine = JSON.stringify([app.selTrack, app.view, myName()]);
   if (mine !== known && me) {
     known = mine;
-    if (host) { Object.assign(people[0], { name: myName(), track: app.selTrack, view: app.view }); tell({ t: "people", list: people }); paint?.(); }
+    if (host) { Object.assign(people[0], { name: myName(), track: app.selTrack, view: app.view }); tellPeople(); paint?.(); }
     else tell({ t: "here", name: myName(), track: app.selTrack, view: app.view });
   }
 }
@@ -161,13 +265,22 @@ function begin() {
 }
 
 function wire(id: string, line: Line) {
-  line.onMessage = (m) => { try { hear(id, m); } catch { host ? line.close() : leave("The other side sent something this version cannot read."); } };
+  line.onMessage = (m) => {
+    if (lines.get(id) !== line) return;
+    try { hear(id, m); } catch { if (lines.get(id) === line) host ? line.close() : leave("The other side sent something this version cannot read."); }
+  };
   line.wants = (file, size) => asked.has(file) && size < BIG;
   line.onFile = (file, blob) => void took(file, blob);
   line.onClose = () => {
-    if (!lines.delete(id)) return;
-    if (host) { const p = people.find((x) => x.id === id); people = people.filter((x) => x.id !== id); if (p) toast(`${p.name} left`); tell({ t: "people", list: people }); show(); }
-    else leave("The connection ended. You keep a copy of the song.");
+    if (lines.get(id) !== line) return;
+    lines.delete(id);
+    if (host) {
+      const p = people.find((x) => x.id === id);
+      people = people.filter((x) => x.id !== id);
+      if (p) toast(p.ready ? `${p.name} left` : `${p.name} did not join`);
+      tellPeople();
+      show();
+    } else leave("The connection ended. You keep a copy of the song.");
   };
 }
 
@@ -179,10 +292,13 @@ export function leave(why = "") {
   for (const e of ["pointerup", "pointercancel", "blur"]) removeEventListener(e, release);
   removeEventListener("focusout", blurred);
   const all = [...lines.values()];
+  const ending = !!host;
+  if (host) tell({ t: "end", reason: "host" });
   lines.clear(); asked.clear(); waiting.clear();
   host = guest = null; people = []; held = []; pressing = false; me = "";
-  for (const l of all) l.close();
-  app.share(false);
+  waitingHost = false; joined = false; myRole = "edit"; myCode = "";
+  for (const l of all) if (ending) setTimeout(() => l.close(), 200); else l.close();
+  if (app.shared) app.share(false);
   if (why) toast(why);
   show();
 }
@@ -194,7 +310,8 @@ function startHost() {
   app.changed({ rebuild: true });
   app.share(true);
   me = "host";
-  people = [{ id: me, name: myName(), hue: 170, track: app.selTrack, view: app.view }];
+  waitingHost = false; joined = true; myRole = "edit"; myCode = "";
+  people = [{ id: me, name: myName(), hue: 170, track: app.selTrack, view: app.view, role: "edit", ready: true }];
   host = new Host(desk, (m, only) => tell(m, only));
   begin();
 }
@@ -217,17 +334,56 @@ export function openTogether(code = "") {
 
   const settings = () => h("label", { class: "far" }, far, h("span", null, "We are in different places", h("small", { class: "muted" }, "Asks a public Google server for your internet address, so your computers can find each other. Turn it off when you share one network. The song never goes there.")));
 
+  const avatar = (p: Person) => h("span", { class: "who", style: `--hue:${p.hue}` }, p.name.slice(0, 1).toUpperCase());
+  const where = (p: Person) => [app.project.tracks.find((t) => t.id === p.track)?.name, VIEW_INFO[p.view as View]?.label].filter(Boolean).join(", ");
+  const codeBox = (code: string) => h("div", { class: "safety" },
+    h("span", { class: "muted sm" }, "Safety code"),
+    h("strong", { class: "safety-code" }, code || "Checking..."),
+    h("small", { class: "muted" }, "Read this code to the other person by voice or another channel. It must match on both computers."));
+  const roleSelect = (p: Person) => {
+    const s = select(p.role, ROLE_OPTIONS, (v) => {
+      if (p.ready) changeRole(p.id, v as Role);
+      else p.role = v as Role;
+    }, "xs");
+    s.setAttribute("aria-label", `Role for ${p.name}`);
+    return s;
+  };
+  const hostList = () => people.map((p) => {
+    if (p.id === me) return h("div", { class: "person" }, avatar(p), h("strong", null, p.name, " (you)"), h("span", { class: "muted sm" }, where(p)));
+    if (!p.ready) return h("div", { class: "person pending" }, avatar(p), h("strong", null, p.name), h("span", { class: "muted sm" }, "Waiting to join"),
+      roleSelect(p), h("span", { class: "code", title: "Compare this safety code with them by voice or another channel." }, p.code || "Checking..."),
+      button("Approve", () => approve(p.id), { class: "primary sm" }), button("Deny", () => deny(p.id), { class: "ghost sm" }));
+    return h("div", { class: "person" }, avatar(p), h("strong", null, p.name), h("span", { class: "muted sm" }, where(p)), roleSelect(p),
+      h("span", { class: "code", title: "Compare this safety code with them by voice or another channel." }, p.code || "Checking..."),
+      button("Remove", () => removePerson(p.id), { class: "ghost sm" }));
+  });
+  const playBox = () => h("label", { class: "far" }, h("input", { type: "checkbox", checked: playAlong, onchange: (e: Event) => { playAlong = (e.target as HTMLInputElement).checked; } }), h("span", null, "Play together", h("small", { class: "muted" }, "Play and stop on the timeline start and stop everyone who has this on.")));
+
   const home = () => {
     say.textContent = "";
-    if (sharing()) {
-      const list = () => people.map((p) => h("div", { class: "person" }, h("span", { class: "who", style: `--hue:${p.hue}` }, p.name.slice(0, 1).toUpperCase()), h("strong", null, p.name, p.id === me ? " (you)" : ""),
-        h("span", { class: "muted sm" }, [app.project.tracks.find((t) => t.id === p.track)?.name, VIEW_INFO[p.view as View]?.label].filter(Boolean).join(", "))));
-      const who = h("div", { class: "stack" }, ...list());
-      paint = () => { if (sharing()) who.replaceChildren(...list()); else home(); };
-      body.replaceChildren(who,
-        h("label", { class: "far" }, h("input", { type: "checkbox", checked: playAlong, onchange: (e: Event) => { playAlong = (e.target as HTMLInputElement).checked; } }), h("span", null, "Play together", h("small", { class: "muted" }, "Play and stop on the timeline start and stop everyone who has this on."))),
-        h("div", { class: "row gap" }, host ? button("Invite someone else", ask, { class: "primary" }) : null, button("Leave", () => { leave(host ? "You stopped sharing" : "You left. You keep a copy of the song."); }, {})),
-        h("p", { class: "muted sm" }, host ? "Everyone is connected to you, so the shared song ends when you close this page. Each person keeps a copy." : "Your changes go to everyone right away. Undo takes back only your own."));
+    if (host) {
+      const who = h("div", { class: "stack" }, ...hostList());
+      paint = () => { if (host) who.replaceChildren(...hostList()); else home(); };
+      paint();
+      body.replaceChildren(who, playBox(),
+        h("div", { class: "row gap" }, button("Invite someone else", ask, { class: "primary" }), button("Leave", () => { leave("You stopped sharing"); }, {})),
+        h("p", { class: "muted sm" }, "Compare the safety code with each person before you approve them. You can change a role or remove a person at any time."),
+        h("p", { class: "muted sm" }, "Everyone is connected to you, so the shared song ends when you close this page. Each person keeps a copy."));
+      return;
+    }
+    if (guest || waitingHost) {
+      const guestView = () => {
+        const list = people.filter((p) => p.ready).map((p) => h("div", { class: "person" }, avatar(p), h("strong", null, p.name, p.id === me ? " (you)" : ""), h("span", { class: "muted sm" }, p.role === "view" ? "Can view" : "Can edit")));
+        const rows = waitingHost
+          ? [h("p", null, h("strong", null, "Waiting for the host to approve you")), codeBox(myCode), h("p", { class: "muted sm" }, "The song opens when the host approves you. Your own song stays saved on this device.")]
+          : [h("p", null, h("strong", null, myRole === "view" ? "You can view this song" : "You can edit this song")), codeBox(myCode),
+              ...(list.length ? [h("div", { class: "stack" }, ...list)] : []),
+              h("p", { class: "muted sm" }, myRole === "view" ? "The host limited your role to view only. Your changes do not reach the song." : "Your changes go to everyone right away. Undo takes back only your own.")];
+        body.replaceChildren(...rows, ...(waitingHost ? [] : [playBox()]),
+          h("div", { class: "row gap" }, button("Leave", () => { leave(waitingHost ? "You left. You keep a copy of your song." : "You left. You keep a copy of the song."); }, {})));
+        paint = () => { if (sharing()) guestView(); else home(); };
+      };
+      guestView();
       return;
     }
     paint = null;
@@ -258,7 +414,7 @@ export function openTogether(code = "") {
         const id = `g${++count}${Math.random().toString(36).slice(2, 6)}`;
         lines.set(id, it.line);
         wire(id, it.line);
-        home();
+        if (dialog === d) home(); else paint = null;
       };
       it.line.onClose = () => { if (open === it.line) { open = null; problem("closed", "The connection did not work. Make a new invite and try again."); } };
       body.replaceChildren(h("ol", { class: "steps" },
@@ -282,7 +438,22 @@ export function openTogether(code = "") {
         if (dialog !== d) { it.line.close(); return; }
         say.textContent = "";
         open = it.line;
-        it.line.onOpen = () => { open = null; lines.set("host", it.line); wire("host", it.line); begin(); tell({ t: "hi", name: myName() }); toast("Connected. The song is on its way."); d.close(); };
+        it.line.onOpen = () => {
+          open = null;
+          lines.set("host", it.line);
+          wire("host", it.line);
+          waitingHost = true; joined = false; myRole = "edit"; myCode = "";
+          begin();
+          tell({ t: "hi", name: myName() });
+          const setCode = (code: string) => {
+            if (lines.get("host") !== it.line) return;
+            myCode = code || "Unavailable";
+            if (dialog === d && sharing()) paint?.();
+          };
+          void it.line.safety().then(setCode, () => setCode("Unavailable"));
+          if (dialog === d) home(); else paint = null;
+          toast("Connected. Waiting for the host to approve you.");
+        };
         it.line.onClose = () => { if (open === it.line) { open = null; problem("closed", "The connection did not work. Ask for a new invite."); } };
         body.replaceChildren(h("ol", { class: "steps" }, h("li", null, h("strong", null, "Send this reply back"), box("Your reply", it.reply)), h("li", null, h("strong", null, "Wait here"), h("p", { class: "muted sm" }, "The song opens when they paste it. Your own song stays saved on this device."))), back());
       } catch (e) { problem(e, "That invite could not be read. Ask for a new one."); }

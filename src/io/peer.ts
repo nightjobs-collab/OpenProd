@@ -1,8 +1,11 @@
 // A direct line between two browsers. There is no server: the two sides swap one invite and one reply by hand,
 // through any chat or mail.
+import { fingerprintOf, safetyCode } from "../core/safety.ts";
+
 export type Line = {
   send(m: unknown): void;
   file(id: string, blob: Blob): Promise<void>;
+  safety(): Promise<string>;
   close(): void;
   onMessage: (m: unknown) => void;
   onFile: (id: string, blob: Blob) => void;
@@ -41,6 +44,9 @@ function connect(far: boolean) {
       if (talk.readyState !== "open") return;
       const s = JSON.stringify(m);
       for (let i = 0; i < s.length || i === 0; i += PIECE) talk.send((i + PIECE < s.length ? "+" : ".") + s.slice(i, i + PIECE));
+    },
+    safety() {
+      return safetyCode(fingerprintOf(pc.localDescription?.sdp ?? ""), fingerprintOf(pc.remoteDescription?.sdp ?? ""));
     },
     file(id, blob) {
       // One file after the other, and never more waiting than the line can take.

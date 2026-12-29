@@ -154,6 +154,8 @@ export type Desk = {
   open(p: Project): void; // replace the open song
   check(p: Project): void; // throws when a song is not valid
 };
+export type Role = "edit" | "view";
+export const canSendEdit = (member: { role: Role; ready: boolean } | undefined) => !!member && member.ready && member.role === "edit";
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
@@ -194,10 +196,23 @@ export class Guest {
   private me: string;
   private desk: Desk;
   private send: (m: Edit) => void;
-  constructor(me: string, desk: Desk, send: (m: Edit) => void) { this.me = me; this.desk = desk; this.send = send; }
+  private role: Role;
+  constructor(me: string, desk: Desk, send: (m: Edit) => void, role: Role = "edit") { this.me = me; this.desk = desk; this.send = send; this.role = role; }
+
+  setRole(role: Role) {
+    if (role === this.role) return;
+    this.role = role;
+    if (role === "view") { this.pending = []; this.revert(); }
+  }
+  private revert() {
+    if (!this.view) return;
+    const ops = diff(copy(this.desk.get()), this.view);
+    if (ops.length) this.desk.put(ops);
+  }
 
   flush() {
     if (!this.song) return;
+    if (this.role !== "edit") { this.revert(); return; }
     const ops = diff(this.view, copy(this.desk.get()));
     if (!ops.length) return;
     apply(this.view, ops);
