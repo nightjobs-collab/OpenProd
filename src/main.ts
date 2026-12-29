@@ -31,6 +31,7 @@ import { latestVersion, type Version } from "./io/history.ts";
 import { elapsed, markSessionStart, uncleanStart } from "./io/save-health.ts";
 import { layout } from "./ui/layout.ts";
 import { joinFromLink } from "./ui/together.ts";
+import { installErrorHandlers } from "./ui/errorLog.ts";
 
 function render() {
   const root = document.getElementById("app")!;
@@ -216,4 +217,5 @@ async function start() {
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 
+installErrorHandlers();
 start();

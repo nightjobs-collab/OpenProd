@@ -12,7 +12,7 @@ OpenProd already does many hard things well: projects stay on the device, import
 | 2 | Trust plugins by exact source, not whole site | Reduce the reach of a trusted plugin | Medium | Done |
 | 3 | Make save health visible and add recovery mode | Prevent quiet data loss | Medium | Done |
 | 4 | Add a full device backup and restore | Protect the DJ library and settings too | Large | Done |
-| 5 | Catch errors globally and add a report the user can copy | Turn silent failures into useful reports | Medium | Open |
+| 5 | Catch errors globally and add a report the user can copy | Turn silent failures into useful reports | Medium | Done |
 | 6 | Watch audio state and device changes | Recover from sleep, interruptions and unplugged devices | Medium | Open |
 | 7 | Fix offline caching and the offline fallback | Avoid broken scripts and stale files offline | Small | Open |
 | 8 | Add limits, progress and cancel to large imports and exports | Avoid freezes and out-of-memory failures | Medium | Done |
@@ -104,6 +104,8 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 **Done when.** An unexpected failure does not vanish. A user can copy a report that helps diagnose it without sharing private work.
 
+**Status.** Done. Error toasts stay until dismissed and use an alert live region. Normal toasts use a status live region. The error log in the folder menu and gear settings keeps the last 20 errors with time, view, browser, app version and audio state. It has **Copy report** and **Clear**. Reports leave out song content, lyrics, recordings and file paths. Uncaught errors and unhandled promise rejections go to the same log and show a short message.
+
 ### 3.2 Watch audio state and device changes
 
 **Current gap.** Output refresh listens for device changes, but the app does not listen for `AudioContext` state changes across the studio. Sleep, an operating system interruption, a headphone unplug or a sample rate change can stop audio without a clear message.
@@ -148,4 +150,4 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 ## Suggested first change
 
-Items 1.1, 1.2, 2.1, 2.2 and 2.3 are done. Next, do 3.1 so users can see and report failures, then 3.3. The remaining items keep the same order unless new code adds a more urgent gap.
+Items 1.1, 1.2, 2.1, 2.2, 2.3 and 3.1 are done. Next, do 3.3 so offline use fails clearly. The remaining items keep the same order unless new code adds a more urgent gap.

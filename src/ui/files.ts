@@ -26,6 +26,8 @@ import { played } from "../core/midi-fx.ts";
 import { ceilBar } from "../core/time.ts";
 import { limit } from "../master/limiter.ts";
 import { progressDialog, type ProgressHandle } from "./progress.ts";
+import { errorLog } from "../io/error-log.ts";
+import { openErrorLog } from "./errorLog.ts";
 
 export const bridge = new Bridge();
 const chans = (b: AudioBuffer) => [b.getChannelData(0), b.numberOfChannels > 1 ? b.getChannelData(1) : b.getChannelData(0)];
@@ -221,6 +223,8 @@ export function fileMenu(): HTMLElement {
       }).filter((t) => t.notes.length);
       download(`${safe(p.name)}.mid`, writeSmf({ ppq: 480, bpm: p.bpm, sig: p.sig, tempo: p.tempo, sigs: p.sigs, tracks }), "audio/midi");
     }, "arrangement, one track each"),
+    h("div", { class: "glabel" }, "Help"),
+    item("Error log", openErrorLog, errorLog.size() ? `${errorLog.size()} recorded` : "recent errors and copy report"),
   );
   const close = () => { menu.remove(); document.removeEventListener("pointerdown", outside, true); };
   const outside = (e: Event) => { if (!menu.contains(e.target as Node)) close(); };
@@ -276,6 +280,9 @@ export function settingsPanel(onClose: () => void): HTMLElement {
         h("li", null, "Bitwig, Studio One, Cubase: File, Export, DAWproject keeps tracks, clips, notes and mixer levels."),
         h("li", null, "Rekordbox, Traktor, Serato, Engine DJ, VirtualDJ: export the DJ library from the DJ view."),
         h("li", null, "Hardware synths and drum machines: MIDI out tracks plus MIDI clock out."))),
+    h("section", null, h("h3", null, "Help"),
+      h("p", { class: "muted sm" }, "The error log keeps recent errors in this tab. Copy a report to share without song content or file paths."),
+      button(errorLog.size() ? `Error log (${errorLog.size()})` : "Error log", () => { onClose(); openErrorLog(); }, { class: "sm" })),
   ));
   panel.addEventListener("pointerdown", (e) => { if (e.target === panel) onClose(); });
   return panel;
