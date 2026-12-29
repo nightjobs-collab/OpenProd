@@ -127,7 +127,7 @@ npx openprod doctor          check the setup
 
 ### Publishing the site
 
-`.github/workflows/pages.yml` builds and publishes the studio and the docs (at `/docs/`) to GitHub Pages on every push to `main`. In the repository settings, set **Pages > Source** to **GitHub Actions** once. Browsers only allow audio worklets and MIDI on https or localhost, so Pages (or any https host) is the way to reach phones and tablets.
+`.github/workflows/pages.yml` builds and publishes the studio and the docs (at `/docs/`) to GitHub Pages on every push to `main`. On a fork, open the **Actions** tab and enable workflows first. GitHub turns workflows off on forks by default, so the Pages workflow does not run until you enable them. Then open **Settings > Pages** and set **Source** to **GitHub Actions** once. Do not choose **Deploy from a branch**: that setting serves the source files and the app stays blank. Push to `main`, or open **Actions > Pages** and choose **Run workflow**. Browsers only allow audio worklets and MIDI on https or localhost, so Pages (or any https host) is the way to reach phones and tablets.
 
 ## Browser support
 

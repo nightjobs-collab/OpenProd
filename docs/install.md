@@ -96,8 +96,9 @@ docker run --rm -p 5170:5170 openprod
 ## Publish your own copy on GitHub Pages
 
 1. Fork or push the repository to GitHub.
-2. In the repository, open **Settings > Pages** and set **Source** to **GitHub Actions**.
-3. Push to `main`. The workflow in `.github/workflows/pages.yml` builds the studio and the docs and publishes both.
+2. On a fork, open the **Actions** tab and enable workflows. GitHub turns workflows off on forks by default. Without this step, the Pages workflow does not run.
+3. In the repository, open **Settings > Pages** and set **Source** to **GitHub Actions**. Do not choose **Deploy from a branch**. That setting serves the source files, so the app stays blank.
+4. Push to `main`, or open **Actions > Pages** and choose **Run workflow**. The workflow in `.github/workflows/pages.yml` builds the studio and the docs and publishes both.
 
 Browsers only allow audio worklets and Web MIDI on https or localhost, so phones need the https site, not a LAN address.
 
