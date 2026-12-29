@@ -1,4 +1,5 @@
 import { Controls } from "../core/controls.ts";
+import { recordError } from "../io/error-log.ts";
 
 type Child = Node | string | number | null | undefined | false | Child[];
 type Props = Record<string, unknown> & { class?: string; style?: string };
@@ -286,13 +287,28 @@ export function pickFile(accept: string, multiple = false, folder = false): Prom
 }
 
 let toastTimer = 0;
-export function toast(msg: string, kind: "info" | "error" = "info") {
+function dismissToast() {
+  clearTimeout(toastTimer);
+  toastTimer = 0;
+  const t = $(".toast");
+  if (t) t.classList.remove("show");
+}
+export function toast(msg: string, kind: "info" | "error" = "info", logError = kind === "error") {
   let t = $(".toast");
   if (!t) document.body.appendChild((t = h("div", { class: "toast" })));
-  t.textContent = msg;
-  t.className = `toast show ${kind}`;
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => t!.classList.remove("show"), kind === "error" ? 6000 : 3000);
+  if (logError) recordError(msg, "toast");
+  t.className = `toast show ${kind}`;
+  t.setAttribute("role", kind === "error" ? "alert" : "status");
+  t.setAttribute("aria-live", kind === "error" ? "assertive" : "polite");
+  t.setAttribute("aria-atomic", "true");
+  if (kind === "error") {
+    const close = h("button", { class: "toast-close", type: "button", "aria-label": "Dismiss error", title: "Dismiss error", onclick: dismissToast }, icon("x"));
+    t.replaceChildren(h("span", { class: "toast-msg" }, msg), close);
+  } else {
+    t.replaceChildren(h("span", { class: "toast-msg" }, msg));
+    toastTimer = window.setTimeout(() => { t!.classList.remove("show"); }, 3000);
+  }
 }
 
 // Peak level of an analyser in dBFS.

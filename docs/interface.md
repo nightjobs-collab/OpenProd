@@ -55,7 +55,7 @@ For a looping single sample, try **Loop smoothing** if the trim points click. St
 | Part | Use |
 | --- | --- |
 | Record logo | Spins while anything plays |
-| Folder | Open, save, example songs, export (mixdown, stems, MIDI, DAWproject), earlier versions |
+| Folder | Open, save, example songs, export (mixdown, stems, MIDI, DAWproject), earlier versions, error log |
 | Songs, title and Save | Open the library, rename the current song and store it |
 | Start, needle, stop, record | Go to the start, play, stop, and record on the selected track |
 | Position, tempo, key | Type a tempo or scroll over it. The key guides the note editor, chords and vocal tuning |
@@ -121,6 +121,14 @@ Choose **Restore from backup** and pick an `.openprod-backup` file. A preview li
 
 Use **Export project** when you want to share or move only one song. Keep the single-project export for sending music to another person.
 
+
+### Errors and reports
+
+Message toasts at the bottom show short status text. Normal messages hide after a few seconds. Error messages stay until you select **Dismiss**. They also go to the error log.
+
+Open **Error log** in the folder menu or in the gear settings. It keeps the last 20 errors in this tab with the time, view, browser, app version and audio state. Choose **Copy report** to copy a text report for an issue. Choose **Clear** to empty the log. The report does not include song content, lyrics, recordings or file paths. File paths and local data links are replaced with short tags. The log stays in this tab until you clear it or reload the page.
+
+Uncaught errors and unhandled promise rejections go to the same log and show a short error message.
 
 ### Earlier versions and recovery
 

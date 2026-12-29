@@ -84,6 +84,14 @@ The first screen shows **Recover last version** when the previous session did no
 
 Your projects, DJ library and settings live in the browser. To move or keep all of them, choose **Back up this device** in the folder menu or **Songs** before clearing site data. Tick the audio choice if you want DJ audio, recordings and local samples in the file. To reset everything, clear the site's data in your browser settings. Then open **Restore from backup** and check the preview. Plugin trust and code approvals are not in a backup, so trust plugins and press **Run** for live code again. Ctrl+S only saves locally. Use **Export project** to keep a single song on its own.
 
+## An unexpected error appeared
+
+- Read the message at the bottom. Error messages stay until you select **Dismiss**.
+- Choose **Error log** in the folder menu or in the gear settings. It keeps the last 20 errors in this tab with the time, view, browser, app version and audio state.
+- Choose **Copy report** to copy a text report for an issue. Choose **Clear** to empty the log.
+- The report does not include song content, lyrics, recordings or file paths. File paths and local data links are replaced with short tags.
+- The log stays in this tab until you clear it or reload the page.
+
 ## Still stuck
 
 Run `npx openprod doctor` and open an issue at https://github.com/torinvdb/OpenProd/issues with what it prints, your browser and your device.
