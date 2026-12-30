@@ -28,6 +28,15 @@
 .song-list { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; max-height:40vh; overflow:auto; margin-bottom:20px; }
 .song-list .btn { display:block; }
 .song-list [aria-current] { color:var(--accent); }
+.recently-deleted { margin:12px 0 14px; padding-top:10px; border-top:1px solid var(--line); }
+.recently-deleted h3 { margin:0 0 4px; }
+.recently-deleted > p { margin:0 0 8px; }
+.deleted-list { display:grid; gap:6px; max-height:24vh; overflow:auto; }
+.deleted-item { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; padding:8px 9px; border:1px solid var(--line2); border-radius:8px; background:var(--bg0); }
+.deleted-copy { display:flex; flex-direction:column; gap:2px; min-width:0; flex:1 1 160px; }
+.deleted-copy b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.deleted-actions { display:flex; flex-wrap:wrap; gap:4px; }
+.deleted-actions .btn { min-height:44px; }
 .top .brandgroup { position:relative; }
 .top .brandgroup .menu { top:100%; max-height:70vh; overflow:auto; }
 .beat-page .song-bar { padding:8px 4%; border-bottom:1px solid var(--line); }

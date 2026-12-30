@@ -41,6 +41,7 @@ function completed(transaction: IDBTransaction): Promise<void> {
 function upgradeSongs(db: IDBDatabase) {
   if (!db.objectStoreNames.contains("songs")) db.createObjectStore("songs", { keyPath: "id" });
   if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta");
+  if (!db.objectStoreNames.contains("bin")) db.createObjectStore("bin", { keyPath: "id" });
 }
 
 function upgradeHistory(db: IDBDatabase) {
@@ -56,7 +57,7 @@ function upgradeLibrary(db: IDBDatabase) {
 }
 
 async function readSongs(): Promise<{ songs: BackupSong[]; active: string }> {
-  const db = await openDb("openprod-songs", 1, upgradeSongs);
+  const db = await openDb("openprod-songs", 2, upgradeSongs);
   try {
     const transaction = db.transaction(["songs", "meta"], "readonly");
     const finished = completed(transaction);
@@ -213,7 +214,7 @@ export async function applyBackup(manifest: BackupManifest, files: Map<string, U
   const rows = [...preview.songs.add, ...preview.songs.replace];
   if (rows.length || preview.activeChanged) {
     const byId = new Map(manifest.songs.map((s) => [s.id, s]));
-    const db = await openDb("openprod-songs", 1, upgradeSongs);
+    const db = await openDb("openprod-songs", 2, upgradeSongs);
     try {
       const transaction = db.transaction(["songs", "meta"], "readwrite");
       const finished = completed(transaction);

@@ -90,6 +90,22 @@ export async function checkHistory(): Promise<HistoryHealth> {
 }
 
 export async function forget(song: string) {
-  const all = await versions(song), st = (await open()).transaction("versions", "readwrite").objectStore("versions");
+  const all = await versions(song), t = (await open()).transaction("versions", "readwrite"), st = t.objectStore("versions");
   for (const v of all) st.delete(v.id!);
+  await completed(t);
+}
+
+// Puts earlier versions back for a restored song, skipping copies that are already there.
+export async function restoreVersions(song: string, list: Array<Pick<Version, "at" | "name" | "manual" | "json">>): Promise<void> {
+  if (!list.length) return;
+  const existing = await versions(song);
+  const add = list.filter((v) => !existing.some((e) => e.at === v.at && e.json === v.json));
+  if (!add.length) return;
+  const t = (await open()).transaction("versions", "readwrite"), st = t.objectStore("versions");
+  for (const v of add) st.add({ song, at: v.at, name: v.name, manual: v.manual, json: v.json });
+  const all: Array<{ id?: number; at: number }> = [...existing, ...add];
+  all.sort((a, b) => a.at - b.at);
+  for (const old of all.slice(0, Math.max(0, all.length - KEEP))) if (old.id !== undefined) st.delete(old.id);
+  await completed(t);
+  setHealth(true, "", Math.max(...add.map((v) => v.at)));
 }

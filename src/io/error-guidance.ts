@@ -481,6 +481,24 @@ export const ERROR_GUIDES = {
     action: "Export your work before leaving",
     section: "save-failed-or-storage-is-almost-full",
   },
+  songDelete: {
+    failed: "Could not move that song to Recently deleted",
+    cause: "The browser may block storage or be out of space",
+    action: "Free some space or export the song, then try again",
+    section: "save-failed-or-storage-is-almost-full",
+  },
+  songRestore: {
+    failed: "Could not restore that song",
+    cause: "The browser may block storage or be out of space",
+    action: "Free some space and try again",
+    section: "save-failed-or-storage-is-almost-full",
+  },
+  songDeleteForever: {
+    failed: "Could not delete that song forever",
+    cause: "The browser may block storage or be unavailable",
+    action: "Reload the page and try again",
+    section: "save-failed-or-storage-is-almost-full",
+  },
   unexpected: {
     failed: "Something unexpected stopped that action",
     cause: "It may be a bug in OpenProd or this browser",

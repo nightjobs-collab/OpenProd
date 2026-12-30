@@ -105,6 +105,8 @@ Press **B**. It lists synth presets, drum kits, instruments (ours and the Versil
 
 Choose **Songs** to open a project on this device. Click its title to rename it. **Duplicate** keeps the original open. **Save as** opens the copy under the name you enter. **New** saves your current song first. The library reads the project saved by older versions and retains the old copy.
 
+Deleting a song moves it and its earlier versions to **Recently deleted** in the Songs dialog. Each song stays for 30 days. OpenProd removes it automatically after 30 days. The bin keeps up to 50 MB and removes the oldest songs first. Choose **Restore** to put the song and its earlier versions back in the library, or **Delete forever** to remove them now. A song and its earlier versions larger than 50 MB cannot fit in the bin, so they are deleted at once.
+
 **Edited** means changes are waiting to be stored. **Autosaved** means the current version is stored locally. **Save** (Ctrl+S) writes it immediately and shows **Saved**. Later edits update the same song. Local storage depends on browser, profile, site address and available space. There is no cloud sync.
 
 Open **Songs** to see the backup health row. It shows when the song was last saved, when its last earlier version was kept, and how much free space remains. If history cannot be written, the row says so, and a banner stays above the studio. Low free space also shows a warning before the next save fails.

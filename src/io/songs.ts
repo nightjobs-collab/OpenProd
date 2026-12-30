@@ -4,6 +4,9 @@ import { maxRoutes, validRoute } from "../core/routing.ts";
 import { validNoteFx } from "../core/midi-fx.ts";
 import { validSig } from "../core/time.ts";
 import { groupIds, uid, type Project } from "../core/project.ts";
+import { ERROR_GUIDES, UserError } from "./error-guidance.ts";
+import { forget, restoreVersions, versions, type Version } from "./history.ts";
+import { pruneDeleted, type DeletedSong, type DeletedVersion } from "./recently-deleted.ts";
 
 // Songs live in IndexedDB, which has room for as many as the disk allows. A copy of every song stays in memory,
 // so the rest of the program reads the library without waiting. Recorded audio is in its own store.
@@ -11,6 +14,7 @@ export interface SongFile { id: string; name: string; updated: number; manual: b
 interface Book { version: 1; active: string; songs: SongFile[] }
 type Row = { id: string; name: string; updated: number; manual: boolean; json: string };
 const OLD = "openprod-songs-v1", OLDEST = "openprod-project", LAST = "openprod-unsaved";
+const DB = "openprod-songs", DB_VERSION = 2;
 export const saveError = "Save failed. This browser could not store the song. Export your project before leaving.";
 
 let rows = new Map<string, Row>(), active = "", db: IDBDatabase | null = null;
@@ -20,8 +24,13 @@ const unsaved = new Set<string>(); // songs whose latest version is not on the d
 const wait = <T>(r: IDBRequest<T>) => new Promise<T>((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 const settled = (t: IDBTransaction) => new Promise<void>((res, rej) => { t.oncomplete = () => res(); t.onabort = t.onerror = () => rej(t.error ?? new Error(saveError)); });
 const connect = () => new Promise<IDBDatabase>((res, rej) => {
-  const r = indexedDB.open("openprod-songs", 1), stuck = setTimeout(() => rej(new Error("Song storage did not open")), 5000);
-  r.onupgradeneeded = () => { r.result.createObjectStore("songs", { keyPath: "id" }); r.result.createObjectStore("meta"); };
+  const r = indexedDB.open(DB, DB_VERSION), stuck = setTimeout(() => rej(new Error("Song storage did not open")), 5000);
+  r.onupgradeneeded = () => {
+    const d = r.result;
+    if (!d.objectStoreNames.contains("songs")) d.createObjectStore("songs", { keyPath: "id" });
+    if (!d.objectStoreNames.contains("meta")) d.createObjectStore("meta");
+    if (!d.objectStoreNames.contains("bin")) d.createObjectStore("bin", { keyPath: "id" });
+  };
   r.onsuccess = () => { clearTimeout(stuck); r.result.onclose = () => { db = null; }; res(r.result); };
   r.onerror = () => { clearTimeout(stuck); rej(r.error); };
 });
@@ -51,6 +60,8 @@ export async function openBook() {
     try { const r = JSON.parse(raw) as Row; parseProject(r.json); if (r.updated > (rows.get(r.id)?.updated ?? 0)) { rows.set(r.id, r); active = r.id; await put([r]); } } catch { /* not a song */ }
     localStorage.removeItem(LAST);
   }
+  const deleted = await binEntries(), live = pruneDeleted(deleted);
+  if (live.length !== deleted.length) await syncBin(deleted, live);
 }
 
 // Moves songs from the older, small storage. The old copy goes only once the new one reads back the same.
@@ -105,15 +116,87 @@ export function keepLast(project: Project, id = uid("song")) {
   try { localStorage.setItem(LAST, JSON.stringify(row(id, project, false, Date.now()))); return true; } catch { /* too big for it. The normal save is still under way */ return false; }
 }
 
-export async function deleteSong(id: string) {
+const deletedVersions = (list: Version[]): DeletedVersion[] => list.map(({ at, name, manual, json }) => ({ at, name, manual, json }));
+
+async function binEntries(): Promise<DeletedSong[]> {
+  db ??= await connect();
+  return await wait(db.transaction("bin", "readonly").objectStore("bin").getAll()) as DeletedSong[];
+}
+
+async function syncBin(all: DeletedSong[], live: DeletedSong[]) {
+  db ??= await connect();
+  const keep = new Set(live.map((e) => e.id));
+  const t = db.transaction("bin", "readwrite"), st = t.objectStore("bin");
+  for (const e of all) if (!keep.has(e.id)) st.delete(e.id);
+  for (const e of live) st.put(e);
+  await settled(t);
+}
+
+// Moves a song and its earlier versions to Recently deleted. A song too large for the bin is deleted now.
+export async function deleteSong(id: string, now = Date.now()): Promise<{ kept: boolean }> {
   await queue.catch(() => {});
   db ??= await connect();
-  const t = db.transaction(["songs", "meta"], "readwrite");
+  const current = rows.get(id);
+  if (!current) return { kept: false };
+  let old: Version[] = [];
+  try { old = await versions(id); } catch { /* keep the song even when earlier versions cannot be read */ }
+  const entry: DeletedSong = {
+    id, name: current.name, updated: current.updated, manual: current.manual, json: current.json,
+    deletedAt: now, versions: deletedVersions(old),
+  };
+  const all = await binEntries();
+  const live = pruneDeleted([...all.filter((e) => e.id !== id), entry], now);
+  const kept = live.some((e) => e.id === id);
+  const t = db.transaction(["songs", "meta", "bin"], "readwrite"), bin = t.objectStore("bin");
+  const keep = new Set(live.map((e) => e.id));
+  for (const e of all) if (!keep.has(e.id)) bin.delete(e.id);
+  for (const e of live) bin.put(e);
   t.objectStore("songs").delete(id);
   if (active === id) t.objectStore("meta").delete("active");
-  await settled(t);
+  try { await settled(t); } catch (e) { throw new UserError(ERROR_GUIDES.songDelete, e); }
   rows.delete(id); unsaved.delete(id);
   if (active === id) active = "";
+  try { await forget(id); } catch { /* the copy in Recently deleted still has the earlier versions */ }
+  return { kept };
+}
+
+// Lists Recently deleted, removing items past 30 days and items over the size limit.
+export async function recentlyDeleted(now = Date.now()): Promise<DeletedSong[]> {
+  await queue.catch(() => {});
+  const all = await binEntries();
+  const live = pruneDeleted(all, now);
+  if (live.length !== all.length) await syncBin(all, live);
+  return live;
+}
+
+// Restores a deleted song and its earlier versions. Returns the song id that was restored.
+export async function restoreDeletedSong(id: string, now = Date.now()): Promise<{ id: string; versionsRestored: boolean }> {
+  await queue.catch(() => {});
+  db ??= await connect();
+  const all = await binEntries();
+  const entry = all.find((e) => e.id === id);
+  if (!entry) throw new Error("That deleted song is no longer in Recently deleted. Reload the Songs dialog and try again.");
+  let project: Project;
+  try { project = parseProject(entry.json); } catch (e) { throw new UserError(ERROR_GUIDES.songRestore, e); }
+  const target = rows.has(id) ? uid("song") : id;
+  const stored = row(target, project, entry.manual, Math.max(now, entry.updated + 1, (rows.get(target)?.updated ?? 0) + 1));
+  const t = db.transaction(["songs", "bin"], "readwrite");
+  t.objectStore("songs").put(stored);
+  t.objectStore("bin").delete(id);
+  try { await settled(t); } catch (e) { throw new UserError(ERROR_GUIDES.songRestore, e); }
+  rows.set(target, stored);
+  let versionsRestored = true;
+  try { await restoreVersions(target, entry.versions); } catch { versionsRestored = false; }
+  return { id: target, versionsRestored };
+}
+
+// Removes one item from Recently deleted without touching any song in the library.
+export async function deleteForever(id: string): Promise<void> {
+  await queue.catch(() => {});
+  db ??= await connect();
+  const t = db.transaction("bin", "readwrite");
+  t.objectStore("bin").delete(id);
+  try { await settled(t); } catch (e) { throw new UserError(ERROR_GUIDES.songDeleteForever, e); }
 }
 
 export function parseProject(raw: string): Project {

@@ -19,7 +19,7 @@ OpenProd already does many hard things well: projects stay on the device, import
 | 9 | Use the existing recording peak data to warn about clipping | Catch bad takes before they enter the song | Small | Done |
 | 10 | Verify people and add simple roles when working together | Reduce impersonation and unwanted edits | Medium | Done |
 | 11 | Keep the screen awake during playback and recording | Stop the device from sleeping during a set or take | Small | Done |
-| 12 | Add a recovery bin for deleted songs | Make a mistaken delete reversible | Small | Open |
+| 12 | Add a recovery bin for deleted songs | Make a mistaken delete reversible | Small | Done |
 | 13 | Tighten the network policy around plugins | Limit what a bad page or plugin can load | Large | Open |
 
 ## 1. Security and privacy
@@ -96,6 +96,8 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 **Done when.** A mistaken delete can be reversed from the Songs dialog.
 
+**Status.** Done. Deleting a song moves it and its earlier versions to **Recently deleted** in the Songs dialog. Each item leaves automatically after 30 days. The bin keeps up to 50 MB and removes the oldest songs first. Each item offers **Restore** and **Delete forever**, and the dialog says when items leave automatically. Tests cover the 30-day rule, the size limit and the browser flow through delete, reload, restore, earlier versions and delete forever.
+
 ## 3. Make failures clear and recoverable
 
 ### 3.1 Catch errors globally and add a copyable report
@@ -162,4 +164,4 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 ## Suggested first change
 
-Items 1.1, 1.2, 2.1, 2.2, 2.3, 2.4, 3.1, 3.2, 3.3, 4.1, 4.2 and 4.3 are done. Next, do 2.5 so a mistaken delete can be reversed. The remaining items keep the same order unless new code adds a more urgent gap.
+Items 1.1, 1.2, 2.1, 2.2, 2.3, 2.4, 2.5, 3.1, 3.2, 3.3, 4.1, 4.2 and 4.3 are done. Next, do 1.3 so the web build has a baseline content security policy. The remaining items keep the same order unless new code adds a more urgent gap.
