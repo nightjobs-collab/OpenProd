@@ -158,7 +158,7 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 **Done when.** A new user can act on an error without opening the guide or reading the console.
 
-**Status.** Done. All user-facing error toasts and the main inline errors use one pattern: what failed, the likely cause and one action. Errors with a matching help section include a **Troubleshooting** link. The error log records the friendly message plus a separate technical detail line, scrubbed of file paths and local data links. Tests cover the pattern, error log details, user-facing errors from lower layers and the troubleshooting anchors. The browser error log and toast link click still need a manual check.
+**Status.** Done. All user-facing error toasts and the main inline errors use one pattern: what failed, the likely cause and one action. Errors with a matching help section include a **Troubleshooting** link. The error log records the friendly message plus a separate technical detail line, scrubbed of file paths and local data links. Tests cover the pattern, error log details, user-facing errors from lower layers and the troubleshooting anchors. A browser test covers the error toast troubleshooting link and the error log detail, including path and data scrubbing.
 
 ## Suggested first change
 
