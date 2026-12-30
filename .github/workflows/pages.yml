@@ -16,6 +16,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      actions: read
       pages: write
       id-token: write
     environment:
@@ -42,5 +43,18 @@ jobs:
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist
+      # A branch build that started on the same push can still be running. Let it finish
+      # first, so this deploy of the built files is the last one.
+      - name: Wait for any branch Pages build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 24); do
+            status=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=${{ github.sha }}&per_page=20" \
+              --jq '[.workflow_runs[] | select(.name == "pages build and deployment")][0] | if . == null then "" else .status end' 2>/dev/null || true)
+            if [ -z "$status" ] && [ "$i" -ge 3 ]; then break; fi
+            if [ "$status" = "completed" ]; then break; fi
+            sleep 5
+          done
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
