@@ -1,5 +1,5 @@
 # Publishes the studio to GitHub Pages so it runs on any device over https.
-# In the repository settings, set Pages > Source to "GitHub Actions" once.
+# The first step also keeps Pages > Source set to "GitHub Actions".
 name: Pages
 on:
   push:
@@ -22,6 +22,14 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
+      # When Pages > Source is "Deploy from a branch", GitHub runs a branch build that finishes
+      # after this workflow and replaces the built site with the source files. Keep the source
+      # set to GitHub Actions so the built files stay live.
+      - name: Use GitHub Actions as the Pages source
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method PATCH "repos/${{ github.repository }}/pages" -f build_type=workflow
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
