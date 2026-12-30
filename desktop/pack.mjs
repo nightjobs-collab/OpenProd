@@ -31,7 +31,7 @@ if (!existsSync(join(REPO, "dist", "index.html"))) {
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(at("app"), { recursive: true });
 cpSync(join(REPO, "dist"), at("app", "dist"), { recursive: true, filter: (f) => f !== join(REPO, "dist", "docs") });
-cpSync(join(HERE, "main.mjs"), at("app", "main.mjs"));
+for (const file of ["main.mjs", "policy.mjs", "preload.cjs"]) cpSync(join(HERE, file), at("app", file));
 writeFileSync(at("app", "package.json"), JSON.stringify({ name: "openprod", productName: "OpenProd", version, type: "module", main: "main.mjs" }));
 
 const folders = await packager({

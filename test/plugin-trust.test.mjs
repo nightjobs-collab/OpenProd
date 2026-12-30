@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  PLUGIN_TRUST_KEY, distrustPlugin, isPluginTrusted, pluginSource, trustPlugin, trustedPlugins,
+  PLUGIN_TRUST_KEY, distrustPlugin, isPluginTrusted, pluginSource, syncPluginTrust, trustPlugin, trustedPlugins,
 } from "../src/io/plugin-trust.ts";
 
 function memory(initial = {}) {
@@ -36,6 +36,26 @@ test("plugin trust covers one exact address, not its whole site", () => {
   assert.equal(isPluginTrusted(quiet, store), false);
   assert.equal(isPluginTrusted(`${quiet}?v=2`, store), true);
   assert.deepEqual(trustedPlugins(store), [`${quiet}?v=2`]);
+});
+
+test("the desktop bridge receives the exact trust list when it changes", () => {
+  const store = memory();
+  const quiet = "https://plugins.example/quiet/index.js";
+  const loud = "https://plugins.example/loud/index.js";
+  const seen = [];
+  const had = "openprodDesktop" in globalThis;
+  const previous = globalThis.openprodDesktop;
+  try {
+    globalThis.openprodDesktop = { trustChanged: (urls) => seen.push([...urls]) };
+    assert.equal(trustPlugin(quiet, store), true);
+    assert.equal(trustPlugin(loud, store), true);
+    assert.equal(distrustPlugin(quiet, store), true);
+    syncPluginTrust(store);
+  } finally {
+    if (had) globalThis.openprodDesktop = previous;
+    else delete globalThis.openprodDesktop;
+  }
+  assert.deepEqual(seen, [[quiet], [quiet, loud], [loud], [loud]]);
 });
 
 test("old site-wide approvals and bad addresses do not grant trust", () => {

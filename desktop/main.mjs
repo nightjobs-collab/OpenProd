@@ -1,14 +1,23 @@
 // The desktop shell. It shows the studio from app://openprod and gives the page no access to Node.
-import { app, BrowserWindow, Menu, net, protocol, session, shell } from "electron";
-import { existsSync } from "node:fs";
+import { app, BrowserWindow, ipcMain, Menu, net, protocol, session, shell } from "electron";
+import { existsSync, readFileSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { requestAllowed, trustedOriginsOf } from "./policy.mjs";
 
 const ORIGIN = "app://openprod";
 const REPO = "https://github.com/torinvdb/OpenProd";
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 // Packaged: next to this file. From a clone: the build in the repository.
 const ROOT = [join(HERE, "dist"), join(HERE, "..", "dist")].find((d) => existsSync(join(d, "index.html")));
+const SAMPLE_HOSTS = (() => {
+  try {
+    const catalog = JSON.parse(readFileSync(join(ROOT, "library", "vcsl.json"), "utf8"));
+    return new Set([new URL(catalog.base).hostname.toLowerCase()]);
+  } catch {
+    return new Set(["raw.githubusercontent.com"]);
+  }
+})();
 
 // The studio runs live code (unsafe-eval) and loads plugins from sites the user allowed (https).
 // Inline scripts stay blocked, so text inside a song file can never run.
@@ -19,7 +28,7 @@ const CSP = [
   "img-src 'self' data: blob: https:",
   "media-src 'self' data: blob: https:",
   "font-src 'self' data: https:",
-  "connect-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:* ws://127.0.0.1:*",
+  "connect-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*",
   "worker-src 'self' blob:",
   "object-src 'none'",
   "frame-src 'none'",
@@ -31,6 +40,16 @@ const CSP = [
 const ALLOWED = new Set(["media", "midi", "midiSysex", "speaker-selection", "fileSystem", "fullscreen", "automatic-fullscreen",
   "persistent-storage", "clipboard-sanitized-write", "local-network", "local-network-access", "loopback-network"]);
 const ours = (url) => typeof url === "string" && (url === ORIGIN || url.startsWith(`${ORIGIN}/`));
+const trustedOrigins = new Set();
+
+ipcMain.on("openprod:trust-changed", (event, urls) => {
+  const from = event.senderFrame?.url ?? event.sender.getURL();
+  if (ours(from)) {
+    trustedOrigins.clear();
+    for (const origin of trustedOriginsOf(Array.isArray(urls) ? urls.slice(0, 200) : [])) trustedOrigins.add(origin);
+  }
+  event.returnValue = true;
+});
 
 protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 
@@ -52,7 +71,7 @@ function open() {
     width: 1440, height: 900, minWidth: 380, minHeight: 560,
     backgroundColor: "#071015", autoHideMenuBar: true, show: false,
     // Music keeps its timing while the window is hidden.
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false },
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: join(HERE, "preload.cjs"), backgroundThrottling: false, spellcheck: false },
   });
   win.once("ready-to-show", () => win.show());
   win.loadURL(`${ORIGIN}/`);
@@ -85,6 +104,10 @@ else {
     const s = session.defaultSession;
     s.setPermissionCheckHandler((_, what, origin) => ours(origin) && ALLOWED.has(what));
     s.setSpellCheckerEnabled(false); // It would download word lists from Google.
+    // Block network requests to other sites unless they are the sample host, localhost or a trusted plugin origin.
+    s.webRequest.onBeforeRequest({ urls: ["*://*/*"] }, (details, done) => {
+      done({ cancel: !requestAllowed(details.url, trustedOrigins, SAMPLE_HOSTS) });
+    });
     // "media" covers the camera too. The studio only listens.
     s.setPermissionRequestHandler((page, what, done, info) => done(ours(page?.getURL()) && ALLOWED.has(what) && !info.mediaTypes?.includes("video")));
     open();

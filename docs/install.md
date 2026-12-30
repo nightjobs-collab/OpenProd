@@ -35,6 +35,8 @@ The apps do not have a paid Apple or Microsoft certificate, so the system asks b
 
 Songs in the app and songs in your browser are separate. To move one, export it and import it on the other side. The app does not look for updates by itself. Use **Help > Newest version**. On Windows and Linux, press Alt to show the menu.
 
+The desktop app blocks network requests to sites that are not trusted plugins. The sample library host and localhost stay allowed for samples, local plugins and the OSC bridge.
+
 ### Check a download
 
 GitHub signs every file with [Sigstore](https://www.sigstore.dev) while building it. This proves that the file came from this repository's release workflow. You need the [GitHub CLI](https://cli.github.com):

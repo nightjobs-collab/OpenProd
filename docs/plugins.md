@@ -19,6 +19,10 @@ A plugin is a program from another website. It can read and change everything Op
 
 **Plugins you trust** at the bottom of the plugin window lists each address. **Stop trusting** removes permission for that address and turns the plugin off. Reload the page to clear code that already ran. Trust saved by older versions was kept per site, so it is not carried over. OpenProd asks again for each plugin address.
 
+## Security policy
+
+The web build and the desktop app send a Content Security Policy. It blocks embedded objects, base URL changes, frames and form posts. Live coding and some plugins run JavaScript through `new Function`, so `script-src` keeps `'unsafe-eval'`. Without it, live coding stops. Scripts, styles, images and connections may come from `https` sites, so the sample library and trusted plugins can load. In the desktop app, the shell also blocks network requests to origins that are not in the trust list. The sample library host and localhost stay allowed.
+
 ## Good to know
 
 - A plugin needs an internet connection the first time. Browsers may keep it for later.

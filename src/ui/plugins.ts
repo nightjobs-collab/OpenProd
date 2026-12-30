@@ -4,7 +4,7 @@ import { app } from "./app.ts";
 import { ERROR_GUIDES, errorText } from "../io/error-guidance.ts";
 import { recordError } from "../io/error-log.ts";
 import { button, guideLink, h, icon, setErrorText, toast, toastError } from "./dom.ts";
-import { distrustPlugin, isPluginTrusted, pluginSource, trustPlugin, trustedPlugins } from "../io/plugin-trust.ts";
+import { distrustPlugin, isPluginTrusted, pluginSource, syncPluginTrust, trustPlugin, trustedPlugins } from "../io/plugin-trust.ts";
 
 // Plugins are programs from other websites, and a program that runs here can read and change everything OpenProd
 // keeps in this browser. So each exact plugin address is asked about once, and a song can never load one on its own.
@@ -23,6 +23,7 @@ const EXAMPLES: (Known & { about: string })[] = [
 
 // Settings are read back from open plugins every few seconds, because plugins do not say when a knob moves.
 export function attachPlugins() {
+  syncPluginTrust();
   app.engine.plugins = new PluginHost(app.ctx, (url) => app.pluginAllowed(url));
   app.engine.plugins.onReady = (s) => {
     app.engine.pluginReady();

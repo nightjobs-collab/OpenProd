@@ -7,6 +7,21 @@ function defaultStorage(): TrustStorage | null {
   try { return globalThis.localStorage ?? null; } catch { return null; }
 }
 
+type DesktopBridge = { trustChanged?: (urls: string[]) => void };
+
+function desktopBridge(): DesktopBridge | undefined {
+  try { return (globalThis as { openprodDesktop?: DesktopBridge }).openprodDesktop; } catch { return undefined; }
+}
+
+// The desktop shell keeps its own copy of trusted plugin origins. Tell it before a plugin starts to load.
+function tellDesktop(urls: string[]): void {
+  try { desktopBridge()?.trustChanged?.(urls); } catch { /* the bridge is optional */ }
+}
+
+export function syncPluginTrust(storage: TrustStorage | null = defaultStorage()): void {
+  tellDesktop(trustedPlugins(storage));
+}
+
 // The address the browser will load. Query and hash stay part of it, so a pinned version is its own source.
 export function pluginSource(url: string): string {
   try {
@@ -46,6 +61,7 @@ export function trustPlugin(url: string, storage: TrustStorage | null = defaultS
     const next = trustedPlugins(storage);
     if (!next.includes(source)) next.push(source);
     storage.setItem(PLUGIN_TRUST_KEY, JSON.stringify(next));
+    tellDesktop(next);
     return true;
   } catch {
     return false;
@@ -56,7 +72,9 @@ export function distrustPlugin(url: string, storage: TrustStorage | null = defau
   const source = pluginSource(url);
   if (!source || !storage) return false;
   try {
-    storage.setItem(PLUGIN_TRUST_KEY, JSON.stringify(trustedPlugins(storage).filter((item) => item !== source)));
+    const next = trustedPlugins(storage).filter((item) => item !== source);
+    storage.setItem(PLUGIN_TRUST_KEY, JSON.stringify(next));
+    tellDesktop(next);
     return true;
   } catch {
     return false;

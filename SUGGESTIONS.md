@@ -20,7 +20,7 @@ OpenProd already does many hard things well: projects stay on the device, import
 | 10 | Verify people and add simple roles when working together | Reduce impersonation and unwanted edits | Medium | Done |
 | 11 | Keep the screen awake during playback and recording | Stop the device from sleeping during a set or take | Small | Done |
 | 12 | Add a recovery bin for deleted songs | Make a mistaken delete reversible | Small | Done |
-| 13 | Tighten the network policy around plugins | Limit what a bad page or plugin can load | Large | Open |
+| 13 | Tighten the network policy around plugins | Limit what a bad page or plugin can load | Large | Done |
 
 ## 1. Security and privacy
 
@@ -47,6 +47,8 @@ OpenProd already does many hard things well: projects stay on the device, import
 **Suggestion.** Add the safe parts of the policy to the web build, such as `object-src 'none'`, `base-uri 'none'`, `frame-src 'none'` and `form-action 'none'`. For the desktop shell, block requests to origins that are not on the trust list, while keeping the sample library host and localhost allowed. Keep live coding working. Document the remaining `unsafe-eval` need.
 
 **Done when.** The web build has a policy that blocks embedded objects, base changes, frames and form posts. A plugin from an untrusted origin cannot load in the desktop shell.
+
+**Status.** Done. `index.html` carries a Content Security Policy for the web build that blocks embedded objects, base URL changes, frames and form posts while keeping live coding and plugin loading. It keeps `'unsafe-eval'` because live coding runs code through `new Function`. The desktop shell sends the same policy. A preload bridge passes the exact plugin trust list to the shell, which blocks network requests to origins that are not in that list. The sample library host and localhost stay allowed. Unit tests cover the policy rules, the network allowlist and the desktop bridge sync. A browser test covers the built page's policy violations and live coding. A run of the packaged desktop app still needs a manual check.
 
 ## 2. Protect work and recover from failure
 
@@ -164,4 +166,4 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 ## Suggested first change
 
-Items 1.1, 1.2, 2.1, 2.2, 2.3, 2.4, 2.5, 3.1, 3.2, 3.3, 4.1, 4.2 and 4.3 are done. Next, do 1.3 so the web build has a baseline content security policy. The remaining items keep the same order unless new code adds a more urgent gap.
+All items in this list are done. Review the list again when new code adds a gap.
