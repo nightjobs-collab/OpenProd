@@ -26,7 +26,7 @@ Open **Songs → Generate music**. Choose a style or save your own. Try another 
 
 ## Keep your work
 
-Use **Songs** to open, duplicate or rename a song. Deleting a song moves it and its earlier versions to **Recently deleted** for 30 days, where you can restore it. **Save** writes the latest changes to this browser. Use **Export project** to carry one song and its local samples to another device. Use **Back up this device** to move all songs, earlier versions, the DJ library and settings, with optional audio. Read about [save states and backups](interface.md#saving).
+Use **Songs** to open, duplicate or rename a song. Deleting a song moves it and its earlier versions to **Recently deleted** for 30 days, where you can restore it. **Save** writes the latest changes to this browser. Use **Export project** to carry one song and its local samples to another device. Use **Back up this device** to move all songs, earlier versions, Recently deleted songs, the DJ library and settings, with optional audio. Read about [save states and backups](interface.md#saving).
 
 ## What you can do
 

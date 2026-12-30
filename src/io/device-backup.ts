@@ -1,9 +1,10 @@
 import type { DjTrack, Playlist } from "../dj/library.ts";
 import {
   BACKUP_FORMAT, BACKUP_VERSION, isBackupSettingKey, restorePreview, validateBackup,
-  type BackupAudio, type BackupGenerated, type BackupManifest, type BackupSong, type BackupVersion,
+  type BackupAudio, type BackupDeletedSong, type BackupGenerated, type BackupManifest, type BackupSong, type BackupVersion,
   type ExistingDevice, type RestoreChoice, type RestorePreview,
 } from "./backup.ts";
+import { pruneDeleted } from "./recently-deleted.ts";
 
 // Browser storage adapter for device backups. The pure format and preview rules live in backup.ts.
 
@@ -56,15 +57,16 @@ function upgradeLibrary(db: IDBDatabase) {
   if (!db.objectStoreNames.contains("playlists")) db.createObjectStore("playlists", { keyPath: "id" });
 }
 
-async function readSongs(): Promise<{ songs: BackupSong[]; active: string }> {
+async function readSongs(): Promise<{ songs: BackupSong[]; active: string; deleted: BackupDeletedSong[] }> {
   const db = await openDb("openprod-songs", 2, upgradeSongs);
   try {
-    const transaction = db.transaction(["songs", "meta"], "readonly");
+    const transaction = db.transaction(["songs", "meta", "bin"], "readonly");
     const finished = completed(transaction);
     const songs = await done(transaction.objectStore("songs").getAll() as IDBRequest<BackupSong[]>);
     const active = await done(transaction.objectStore("meta").get("active"));
+    const deleted = await done(transaction.objectStore("bin").getAll() as IDBRequest<BackupDeletedSong[]>);
     await finished;
-    return { songs, active: typeof active === "string" ? active : "" };
+    return { songs, active: typeof active === "string" ? active : "", deleted };
   } finally { db.close(); }
 }
 
@@ -155,6 +157,7 @@ export async function existingDevice(): Promise<ExistingDevice> {
     songs: songs.songs,
     active: songs.active,
     versions: versions.map((v) => ({ song: v.song, at: v.at, json: v.json })),
+    deleted: songs.deleted,
     tracks: library.tracks,
     playlists: library.playlists,
     generated: library.generated,
@@ -167,6 +170,7 @@ export async function captureBackup(options: { includeAudio: boolean }, now = Da
   const [songs, allVersions, library] = await Promise.all([readSongs(), readVersions(), readLibrary()]);
   const settings = readSettings();
   const songIds = new Set(songs.songs.map((s) => s.id));
+  const deleted = pruneDeleted(songs.deleted, now);
   const manifest: BackupManifest = {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
@@ -176,6 +180,7 @@ export async function captureBackup(options: { includeAudio: boolean }, now = Da
     songs: songs.songs,
     active: songs.active,
     versions: allVersions.filter((v) => songIds.has(v.song)),
+    deleted,
     tracks: library.tracks,
     playlists: library.playlists,
     generated: options.includeAudio ? library.generated : [],
@@ -224,6 +229,18 @@ export async function applyBackup(manifest: BackupManifest, files: Map<string, U
         if (song) songs.put(song);
       }
       if (preview.activeChanged && preview.nextActive) transaction.objectStore("meta").put(preview.nextActive, "active");
+      await finished;
+    } finally { db.close(); }
+  }
+
+  const deletedRows = [...preview.deleted.add, ...preview.deleted.replace];
+  if (deletedRows.length) {
+    const db = await openDb("openprod-songs", 2, upgradeSongs);
+    try {
+      const transaction = db.transaction("bin", "readwrite");
+      const finished = completed(transaction);
+      const bin = transaction.objectStore("bin");
+      for (const item of deletedRows) bin.put(item);
       await finished;
     } finally { db.close(); }
   }

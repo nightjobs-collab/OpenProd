@@ -68,7 +68,7 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 **Done when.** A user can move all local work and settings to another browser and see exactly what the restore will change.
 
-**Status.** Done. **Back up this device** and **Restore from backup** are in the folder menu and the Songs dialog. Backups carry songs, earlier versions, the DJ library, playlists, patches, genres, MIDI mappings, workspaces, themes and settings, with optional audio. Restore shows a preview and keeps newer local songs unless the user ticks the choice to replace them.
+**Status.** Done. **Back up this device** and **Restore from backup** are in the folder menu and the Songs dialog. Backups carry songs, earlier versions, Recently deleted songs and their earlier versions, the DJ library, playlists, patches, genres, MIDI mappings, workspaces, themes and settings, with optional audio. Restore shows a preview and keeps newer local songs unless the user ticks the choice to replace them. Restored deleted songs return to Recently deleted.
 
 ### 2.3 Add limits, progress and cancel to large imports and exports
 
@@ -98,7 +98,7 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 **Done when.** A mistaken delete can be reversed from the Songs dialog.
 
-**Status.** Done. Deleting a song moves it and its earlier versions to **Recently deleted** in the Songs dialog. Each item leaves automatically after 30 days. The bin keeps up to 50 MB and removes the oldest songs first. Each item offers **Restore** and **Delete forever**, and the dialog says when items leave automatically. Tests cover the 30-day rule, the size limit and the browser flow through delete, reload, restore, earlier versions and delete forever.
+**Status.** Done. Deleting a song moves it and its earlier versions to **Recently deleted** in the Songs dialog. Each item leaves automatically after 30 days. The bin keeps up to 50 MB and removes the oldest songs first. Each item offers **Restore** and **Delete forever**, and the dialog says when items leave automatically. Device backups carry Recently deleted songs and their earlier versions. Tests cover the 30-day rule, the size limit and the browser flow through delete, reload, restore, earlier versions and delete forever.
 
 ## 3. Make failures clear and recoverable
 

@@ -37,7 +37,7 @@ export function openBackupDialog() {
       const date = new Date(manifest.createdAt).toISOString().slice(0, 10);
       download(`openprod-device-${date}${BACKUP_EXTENSION}`, bytes, "application/zip");
       const audioNote = manifest.includesAudio ? count(manifest.audio.length, "audio file") : "no audio";
-      status.textContent = `Backup saved: ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(manifest.tracks.length, "DJ track")}, ${audioNote}, ${formatSize(bytes.length)}. Keep the file somewhere safe.`;
+      status.textContent = `Backup saved: ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(manifest.deleted.length, "recently deleted song")}, ${count(manifest.tracks.length, "DJ track")}, ${audioNote}, ${formatSize(bytes.length)}. Keep the file somewhere safe.`;
       go.textContent = "Back up again";
     } catch (e) {
       status.className = "bad";
@@ -48,7 +48,7 @@ export function openBackupDialog() {
   }, { class: "primary" });
   dialog.append(
     h("div", { class: "song-line" }, h("h2", null, "Back up this device"), button(icon("x"), () => dialog.close(), { class: "ghost", title: "Close" })),
-    h("p", { class: "muted sm" }, "One file for your songs and earlier versions, DJ library, saved patches, generated genres, MIDI mappings, workspaces, themes and other settings."),
+    h("p", { class: "muted sm" }, "One file for your songs and earlier versions, Recently deleted songs and their earlier versions, DJ library, saved patches, generated genres, MIDI mappings, workspaces, themes and other settings."),
     h("label", { class: "backup-check" }, include, h("span", null, "Include DJ audio, recordings and local samples", audioInfo)),
     h("p", { class: "muted xs" }, "Without audio, the backup keeps the DJ library, cues and playlists, but audio files and recordings stay on this device. Waveform caches rebuild when a track loads again."),
     h("p", { class: "muted xs" }, "Plugin trust and code approvals stay on this device. Plugins and live code wait for your approval after a restore."),
@@ -108,6 +108,12 @@ function previewContent(preview: RestorePreview, manifest: BackupManifest) {
   if (preview.versionsToAdd.length) songLines.push(h("p", null, `Add ${count(preview.versionsToAdd.length, "earlier version")}.`));
   if (preview.activeChanged && preview.opensSong) songLines.push(h("p", null, `Open after restore: ${preview.opensSong}.`));
   add(section("Songs", ...songLines));
+
+  const deletedLines: Array<Node | null> = [];
+  if (preview.deleted.add.length) deletedLines.push(h("p", null, h("b", null, `Add ${count(preview.deleted.add.length, "recently deleted song")}: `), joined(preview.deleted.add.map((s) => s.name)) + "."));
+  if (preview.deleted.replace.length) deletedLines.push(h("p", null, h("b", null, `Replace ${count(preview.deleted.replace.length, "recently deleted song")}: `), joined(preview.deleted.replace.map((s) => s.name)) + "."));
+  if (preview.deleted.same > 0) deletedLines.push(h("p", { class: "muted xs" }, alreadyMatch(preview.deleted.same, "recently deleted song")));
+  add(section("Recently deleted", ...deletedLines));
 
   const djLines: Array<Node | null> = [];
   if (preview.tracks.add.length) djLines.push(h("p", null, h("b", null, `Add ${count(preview.tracks.add.length, "DJ track")}: `), joined(preview.tracks.add.map(trackName)) + "."));
@@ -218,7 +224,7 @@ export async function openRestoreBackup() {
   const audioText = manifest.includesAudio ? `${count(manifest.audio.length, "audio file")}` : "audio not included";
   dialog.append(
     h("div", { class: "song-line" }, h("h2", null, "Restore from backup"), button(icon("x"), () => dialog.close(), { class: "ghost", title: "Close" })),
-    h("p", { class: "muted sm" }, `Made ${new Date(manifest.createdAt).toLocaleString()}. ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(manifest.tracks.length, "DJ track")}, ${count(manifest.playlists.length, "playlist")}, ${audioText}.`),
+    h("p", { class: "muted sm" }, `Made ${new Date(manifest.createdAt).toLocaleString()}. ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(manifest.deleted.length, "recently deleted song")}, ${count(manifest.tracks.length, "DJ track")}, ${count(manifest.playlists.length, "playlist")}, ${audioText}.`),
     choiceHost,
     previewBox,
     h("p", { class: "muted xs" }, "Items on this device that are not in the backup stay. Plugin trust and code approvals are not restored."),

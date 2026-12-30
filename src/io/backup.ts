@@ -1,6 +1,7 @@
 import { parseProject } from "./songs.ts";
 import { unzip, zip } from "./zip.ts";
 import type { DjTrack, Playlist } from "../dj/library.ts";
+import type { DeletedSong, DeletedVersion } from "./recently-deleted.ts";
 
 // A full device backup is a zip with one manifest and optional audio files.
 // Restore plans are pure: they compare the backup with what is on this device and list every add or replace.
@@ -10,6 +11,8 @@ export const BACKUP_EXTENSION = ".openprod-backup";
 
 export type BackupSong = { id: string; name: string; updated: number; manual: boolean; json: string };
 export type BackupVersion = { song: string; at: number; name: string; manual: boolean; json: string };
+export type BackupDeletedVersion = DeletedVersion;
+export type BackupDeletedSong = DeletedSong;
 export type BackupGenerated = { id: string; name: string };
 export type BackupAudio = { key: string; type: string; size: number; file: string };
 
@@ -22,6 +25,7 @@ export type BackupManifest = {
   songs: BackupSong[];
   active: string;
   versions: BackupVersion[];
+  deleted: BackupDeletedSong[];
   tracks: DjTrack[];
   playlists: Playlist[];
   generated: BackupGenerated[];
@@ -104,7 +108,7 @@ export function settingLabel(key: string, manifest?: BackupManifest): string {
   if (SETTING_LABELS[key]) return SETTING_LABELS[key];
   if (key.startsWith(VIEW_PREFIX)) {
     const id = key.slice(VIEW_PREFIX.length);
-    const song = manifest?.songs.find((s) => s.id === id);
+    const song = manifest?.songs.find((s) => s.id === id) ?? manifest?.deleted?.find((s) => s.id === id);
     return `Song view: ${song?.name ?? id}`;
   }
   return key;
@@ -151,6 +155,7 @@ export function validateBackup(raw: unknown): BackupManifest {
       !Array.isArray(raw.playlists) || !Array.isArray(raw.generated) || !Array.isArray(raw.audio) ||
       !isRecord(raw.settings)) fail("This backup is damaged or incomplete.");
   if (typeof raw.active !== "string") fail("This backup has no active song setting.");
+  if (raw.deleted !== undefined && !Array.isArray(raw.deleted)) fail("Recently deleted songs in this backup cannot be read.");
 
   const songIds = new Set<string>();
   const songs: BackupSong[] = raw.songs.map((item) => {
@@ -175,6 +180,33 @@ export function validateBackup(raw: unknown): BackupManifest {
       name: typeof item.name === "string" ? item.name : "",
       manual: Boolean(item.manual),
       json: projectJson(item.json),
+    };
+  });
+
+  const deletedIds = new Set<string>();
+  const deleted: BackupDeletedSong[] = (raw.deleted === undefined ? [] : raw.deleted).map((item) => {
+    if (!isRecord(item)) fail("A deleted song in this backup cannot be read.");
+    const id = text(item.id, "A deleted song in this backup has no ID.", 200);
+    if (deletedIds.has(id)) fail("This backup has duplicate deleted songs.");
+    deletedIds.add(id);
+    if (!Array.isArray(item.versions)) fail("Earlier versions for a deleted song in this backup cannot be read.");
+    const oldVersions: BackupDeletedVersion[] = item.versions.map((version) => {
+      if (!isRecord(version)) fail("An earlier version of a deleted song in this backup cannot be read.");
+      return {
+        at: finite(version.at, "An earlier version of a deleted song in this backup has no time."),
+        name: typeof version.name === "string" ? version.name : "",
+        manual: Boolean(version.manual),
+        json: projectJson(version.json),
+      };
+    });
+    return {
+      id,
+      name: typeof item.name === "string" ? item.name : "",
+      updated: finite(item.updated, "A deleted song in this backup has no save time."),
+      manual: Boolean(item.manual),
+      json: projectJson(item.json),
+      deletedAt: finite(item.deletedAt, "A deleted song in this backup has no delete time."),
+      versions: oldVersions,
     };
   });
 
@@ -239,7 +271,10 @@ export function validateBackup(raw: unknown): BackupManifest {
   let settingChars = 0;
   for (const [key, value] of Object.entries(raw.settings)) {
     if (!isBackupSettingKey(key)) continue;
-    if (key.startsWith(VIEW_PREFIX) && !songIds.has(key.slice(VIEW_PREFIX.length))) continue;
+    if (key.startsWith(VIEW_PREFIX)) {
+      const id = key.slice(VIEW_PREFIX.length);
+      if (!songIds.has(id) && !deletedIds.has(id)) continue;
+    }
     if (typeof value !== "string") fail("A setting in this backup cannot be read.");
     settingChars += value.length;
     if (value.length > 2_000_000 || settingChars > 8_000_000) fail("The settings in this backup are too large.");
@@ -255,6 +290,7 @@ export function validateBackup(raw: unknown): BackupManifest {
     songs,
     active: raw.active,
     versions,
+    deleted,
     tracks,
     playlists,
     generated,
@@ -303,6 +339,7 @@ export type ExistingDevice = {
   songs: BackupSong[];
   active: string;
   versions: { song: string; at: number; json: string }[];
+  deleted: BackupDeletedSong[];
   tracks: DjTrack[];
   playlists: Playlist[];
   generated: BackupGenerated[];
@@ -318,6 +355,7 @@ export type AudioRoleSummary = { add: number; replace: number; bytes: number };
 export type RestorePreview = {
   songs: { add: SongChange[]; replace: SongChange[]; keep: SongChange[]; newer: SongChange[]; same: number };
   versionsToAdd: BackupVersion[];
+  deleted: { add: BackupDeletedSong[]; replace: BackupDeletedSong[]; same: number };
   tracks: { add: DjTrack[]; replace: DjTrack[]; same: number };
   playlists: { add: Playlist[]; replace: Playlist[]; same: number };
   generated: { add: BackupGenerated[]; replace: BackupGenerated[]; same: number };
@@ -329,6 +367,13 @@ export type RestorePreview = {
 };
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const sameDeleted = (a: BackupDeletedSong, b: BackupDeletedSong) =>
+  a.id === b.id && a.name === b.name && a.updated === b.updated && a.manual === b.manual &&
+  a.json === b.json && a.deletedAt === b.deletedAt && a.versions.length === b.versions.length &&
+  a.versions.every((v, i) => {
+    const w = b.versions[i];
+    return v.at === w.at && v.name === w.name && v.manual === w.manual && v.json === w.json;
+  });
 const roleOf = (key: string, trackIds: Set<string>): "dj" | "sample" | "other" =>
   trackIds.has(key) ? "dj" : key.startsWith("sample:") ? "sample" : "other";
 
@@ -361,6 +406,16 @@ export function restorePreview(manifest: BackupManifest, existing: ExistingDevic
     if (existingVersionKeys.has(key)) continue;
     existingVersionKeys.add(key);
     versionsToAdd.push(version);
+  }
+
+  const localDeleted = new Map((existing.deleted ?? []).map((item) => [item.id, item]));
+  const deletedAdd: BackupDeletedSong[] = [], deletedReplace: BackupDeletedSong[] = [];
+  let deletedSame = 0;
+  for (const item of manifest.deleted ?? []) {
+    const local = localDeleted.get(item.id);
+    if (!local) deletedAdd.push(item);
+    else if (sameDeleted(local, item)) deletedSame++;
+    else deletedReplace.push(item);
   }
 
   const localTracks = new Map(existing.tracks.map((t) => [t.id, t]));
@@ -427,6 +482,7 @@ export function restorePreview(manifest: BackupManifest, existing: ExistingDevic
   return {
     songs: { add, replace, keep, newer, same },
     versionsToAdd,
+    deleted: { add: deletedAdd, replace: deletedReplace, same: deletedSame },
     tracks: { add: trackAdd, replace: trackReplace, same: trackSame },
     playlists: { add: playlistAdd, replace: playlistReplace, same: playlistSame },
     generated: { add: generatedAdd, replace: generatedReplace, same: generatedSame },
@@ -440,7 +496,8 @@ export function restorePreview(manifest: BackupManifest, existing: ExistingDevic
 
 export function hasRestoreChanges(preview: RestorePreview): boolean {
   return preview.songs.add.length > 0 || preview.songs.replace.length > 0 ||
-    preview.versionsToAdd.length > 0 || preview.tracks.add.length > 0 || preview.tracks.replace.length > 0 ||
+    preview.versionsToAdd.length > 0 || preview.deleted.add.length > 0 || preview.deleted.replace.length > 0 ||
+    preview.tracks.add.length > 0 || preview.tracks.replace.length > 0 ||
     preview.playlists.add.length > 0 || preview.playlists.replace.length > 0 ||
     preview.generated.add.length > 0 || preview.generated.replace.length > 0 ||
     preview.audio.add.length > 0 || preview.audio.replace.length > 0 ||

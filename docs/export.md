@@ -49,9 +49,9 @@ Project import, project export, **Stems (zip of WAVs)** and **DAWproject with au
 
 ## Device backup
 
-Use **Back up this device** in the folder menu or **Songs** to keep all local work and settings in one file. The backup has every song and earlier version, the DJ library with analysis, cues and playlists, saved patches, generated genres, MIDI mappings, workspaces, themes and other settings. Choose whether to include DJ audio, recordings and local samples. Audio can be large. Without it, the backup keeps the library data and settings only. Waveform caches are not stored and rebuild when a track loads.
+Use **Back up this device** in the folder menu or **Songs** to keep all local work and settings in one file. The backup has every song and earlier version, Recently deleted songs and their earlier versions, the DJ library with analysis, cues and playlists, saved patches, generated genres, MIDI mappings, workspaces, themes and other settings. Choose whether to include DJ audio, recordings and local samples. Audio can be large. Without it, the backup keeps the library data and settings only. Waveform caches are not stored and rebuild when a track loads.
 
-**Restore from backup** shows a preview before it writes anything. The preview lists songs, earlier versions, DJ tracks, playlists, generated samples, audio files and settings that will be added or replaced. A song that is newer on this device is kept unless you tick the choice to replace newer songs. Items on this device that are not in the backup stay. Plugin trust and code approvals stay on the device and are not carried in a backup. If audio is not included, the preview says so and existing audio on the device is left alone.
+**Restore from backup** shows a preview before it writes anything. The preview lists songs, earlier versions, recently deleted songs, DJ tracks, playlists, generated samples, audio files and settings that will be added or replaced. A song that is newer on this device is kept unless you tick the choice to replace newer songs. Items on this device that are not in the backup stay. Plugin trust and code approvals stay on the device and are not carried in a backup. If audio is not included, the preview says so and existing audio on the device is left alone.
 
 Keep **Export project** for sharing one song or moving one song between browsers.
 

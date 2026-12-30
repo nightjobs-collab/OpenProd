@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { demoProject } from "../src/core/project.ts";
 import { zip } from "../src/io/zip.ts";
 import {
-  BACKUP_FORMAT, BACKUP_VERSION, hasRestoreChanges, packBackup, restorePreview, unpackBackup, validateBackup,
+  BACKUP_FORMAT, BACKUP_VERSION, hasRestoreChanges, packBackup, restorePreview, settingLabel, unpackBackup, validateBackup,
 } from "../src/io/backup.ts";
 
 function project(name = "Song") {
@@ -33,9 +33,17 @@ function manifest(extra = {}) {
 
 function existing(extra = {}) {
   return {
-    songs: [], active: "", versions: [], tracks: [], playlists: [], generated: [],
+    songs: [], active: "", versions: [], deleted: [], tracks: [], playlists: [], generated: [],
     audioKeys: [], settings: {}, ...extra,
   };
+}
+
+function deletedSong(id, name, deletedAt, versions = []) {
+  return { id, name, updated: deletedAt, manual: true, json: project(name), deletedAt, versions };
+}
+
+function deletedVersion(at, name) {
+  return { at, name, manual: false, json: project(name) };
 }
 
 test("a backup is checked before restore and safety approvals are never carried", () => {
@@ -179,6 +187,60 @@ test("a backup without audio never lists audio changes", () => {
   assert.equal(preview.audio.add.length, 0);
   assert.equal(preview.audio.replace.length, 0);
   assert.equal(hasRestoreChanges(preview), false);
+});
+
+test("recently deleted songs and their earlier versions travel in a backup", async () => {
+  const old = deletedVersion(90, "Gone old");
+  const gone = deletedSong("gone", "Gone", 500, [old]);
+  const checked = validateBackup(manifest({
+    songs: [song("s1", "Song", 10)],
+    deleted: [gone],
+    settings: { "openprod-view-gone": "arrange" },
+  }));
+  assert.deepEqual(checked.deleted, [gone]);
+  assert.equal(checked.settings["openprod-view-gone"], "arrange");
+  assert.equal(settingLabel("openprod-view-gone", checked), "Song view: Gone");
+
+  const preview = restorePreview(checked, existing());
+  assert.deepEqual(preview.deleted.add.map((item) => item.id), ["gone"]);
+  assert.deepEqual(preview.deleted.add[0].versions, [old]);
+  assert.equal(preview.settings.add.find((item) => item.key === "openprod-view-gone")?.label, "Song view: Gone");
+  assert.equal(hasRestoreChanges(preview), true);
+
+  const bytes = packBackup(checked, new Map());
+  const loaded = await unpackBackup(bytes);
+  assert.deepEqual(loaded.manifest.deleted, [gone]);
+  assert.deepEqual(loaded.manifest.deleted[0].versions, [old]);
+
+  const older = validateBackup(manifest({ songs: [song("s1", "Song", 10)] }));
+  assert.deepEqual(older.deleted, [], "backups made before Recently deleted was added still open");
+});
+
+test("restore preview adds, replaces and skips identical recently deleted songs", () => {
+  const same = deletedSong("same", "Same", 100, [deletedVersion(50, "Same old")]);
+  const local = deletedSong("replace", "Local bin copy", 300, [deletedVersion(250, "Local old")]);
+  const backup = deletedSong("replace", "Backup bin copy", 200, [deletedVersion(150, "Backup old")]);
+  const fresh = deletedSong("fresh", "Fresh", 80);
+  const preview = restorePreview(manifest({ deleted: [same, backup, fresh] }), existing({ deleted: [same, local] }));
+  assert.deepEqual(preview.deleted.add.map((item) => item.id), ["fresh"]);
+  assert.deepEqual(preview.deleted.replace.map((item) => item.id), ["replace"]);
+  assert.equal(preview.deleted.replace[0].versions.length, 1);
+  assert.equal(preview.deleted.same, 1);
+  assert.equal(hasRestoreChanges(preview), true);
+
+  const matching = restorePreview(manifest({ deleted: [same] }), existing({ deleted: [same] }));
+  assert.equal(matching.deleted.add.length, 0);
+  assert.equal(matching.deleted.replace.length, 0);
+  assert.equal(matching.deleted.same, 1);
+  assert.equal(hasRestoreChanges(matching), false);
+});
+
+test("bad recently deleted data in a backup is refused", () => {
+  assert.throws(() => validateBackup(manifest({ deleted: "not a list" })), /Recently deleted songs/);
+  assert.throws(() => validateBackup(manifest({ deleted: [deletedSong("d1", "One", 1), deletedSong("d1", "Two", 2)] })), /duplicate deleted songs/);
+  assert.throws(() => validateBackup(manifest({ deleted: [{ ...deletedSong("d1", "One", 1), json: "{bad" }] })), /cannot be read/);
+  assert.throws(() => validateBackup(manifest({ deleted: [{ ...deletedSong("d1", "One", 1), versions: "not a list" }] })), /Earlier versions/);
+  assert.throws(() => validateBackup(manifest({ deleted: [{ ...deletedSong("d1", "One", 1), versions: [{ ...deletedVersion(5, "Old"), json: "{bad" }] }] })), /cannot be read/);
 });
 
 test("backup archive carries audio bytes and checks for missing files", async () => {
