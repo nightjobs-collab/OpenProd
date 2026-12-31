@@ -1,6 +1,6 @@
 # Suggestions for OpenProd
 
-Review date: 2026-12-28. These suggestions come from the current code and docs. No app code was changed.
+Review date: 2026-12-31. These suggestions come from the current code and docs. No app code was changed.
 
 OpenProd already does many hard things well: projects stay on the device, imports are checked, shared songs validate edits, plugins need trust, and songs keep earlier versions. The items below focus on the remaining gaps that can lose work, run untrusted code, or leave users without a clear next step.
 
@@ -164,6 +164,110 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 **Status.** Done. All user-facing error toasts and the main inline errors use one pattern: what failed, the likely cause and one action. Errors with a matching help section include a **Troubleshooting** link. The error log records the friendly message plus a separate technical detail line, scrubbed of file paths and local data links. Tests cover the pattern, error log details, user-facing errors from lower layers and the troubleshooting anchors. A browser test covers the error toast troubleshooting link and the error log detail, including path and data scrubbing.
 
+## 5. Device backup and restore follow-ups
+
+Ranked by value. These are ideas only. No app code was changed.
+
+### 5.1 Make restore all-or-nothing with an automatic restore point
+
+**Current gap.** A restore writes settings, songs, history, Recently deleted and the DJ library in separate steps. A full disk or a closed tab in the middle can leave a mix of old and new data. Replacing newer songs also has no undo.
+
+**Suggestion.** Save a local copy before a restore, or make the restore finish fully or change nothing. Add **Undo restore**.
+
+**Why it matters.** A restore must not be the step that loses work.
+
+**Done when.** A failed restore leaves the device as it was. The user can undo a completed restore.
+
+### 5.2 Protect newer local data in every section
+
+**Current gap.** Only songs check which copy is newer. An older backup can silently overwrite newer playlists, cues, saved patches, themes, generated genres and settings.
+
+**Suggestion.** Compare dates where they exist, or ask the user per item.
+
+**Why it matters.** An old backup can undo recent work outside songs.
+
+**Done when.** No section is replaced by older data without a clear choice.
+
+### 5.3 Add progress, cancel and size checks to device backup and restore
+
+**Current gap.** The app reads all audio into memory, builds the whole zip in memory, then unpacks it at once. A large library can freeze or crash the tab. There is no free space check before restore.
+
+**Suggestion.** Check free space before restore. Show progress with **Cancel** for backup and restore.
+
+**Why it matters.** Backups matter most when the library is large.
+
+**Done when.** A large backup or restore shows progress, can be stopped, and fails with a clear message when space runs out.
+
+### 5.4 Add scheduled backups and a backup age reminder
+
+**Current gap.** Backups run only when the user remembers to make one. The app does not show when the last backup was made.
+
+**Suggestion.** Let the user pick a folder, save a copy on a schedule and keep the last few copies. Show the date of the last backup and how much work changed since then.
+
+**Why it matters.** Manual backups get skipped. A backup on the same disk does not help if the disk fails.
+
+**Done when.** A user can set a backup folder and schedule, see the last backup date, and find older copies kept in that folder.
+
+### 5.5 Let users restore only the parts they choose
+
+**Current gap.** Restore applies every section in the backup. The user can only choose whether to replace newer songs.
+
+**Suggestion.** Allow restoring just songs, just the DJ library or just settings, and allow ticking single items in the preview. Show needed links, such as a playlist that needs its tracks.
+
+**Why it matters.** Moving one part to a new device should not overwrite the theme, layout or other work.
+
+**Done when.** The user can restore one group or a few items and leave the rest of the device unchanged.
+
+### 5.6 Keep device settings out of the default restore
+
+**Current gap.** Restore writes settings such as audio outputs, DJ outputs, the music folder path, deck count, panel sizes and sound browser state. These settings belong to one device.
+
+**Suggestion.** Skip device settings by default. Restore them only when the user asks.
+
+**Why it matters.** A missing output device or old folder path can leave the app silent or confusing after a move.
+
+**Done when.** A restore on a new device keeps that device's audio and folder settings unless the user chooses to restore them.
+
+### 5.7 Add password protection
+
+**Current gap.** A backup is a plain zip. Anyone who opens the file can read the songs, samples and settings.
+
+**Suggestion.** Encrypt the backup with a password, using the encryption built into the browser. Warn that a lost password cannot be recovered.
+
+**Why it matters.** Backups hold unreleased songs and private samples. Users often store them on cloud drives or USB sticks.
+
+**Done when.** A password-protected backup needs the password to open, and a wrong password shows a clear message.
+
+### 5.8 Add file fingerprints and a Verify backup action
+
+**Current gap.** Backup checks cover the shape of the data and audio sizes. A damaged file with the same size can pass today.
+
+**Suggestion.** Store a short fingerprint for the manifest and each audio file. Check them before the preview, and offer **Verify** in the app and command line.
+
+**Why it matters.** Catching damage early avoids a slow restore that fails near the end.
+
+**Done when.** A damaged backup is named as damaged before restore starts.
+
+### 5.9 Make the backup useful without OpenProd
+
+**Current gap.** Songs, settings and metadata sit in one manifest file. Audio files have numbered names such as `audio/0001.bin`.
+
+**Suggestion.** Store songs as normal `.openprod` files, keep original audio names and formats where possible, and add a short README in the zip. Add command line tools to list, verify and extract a backup.
+
+**Why it matters.** If the app cannot open, users can still recover songs and audio with other tools.
+
+**Done when.** A user can open the zip and recover songs and audio without the app, and the command line can inspect a backup.
+
+### 5.10 Skip identical audio and reuse unchanged audio in new backups
+
+**Current gap.** The preview marks audio as a replacement whenever the key exists, even when the bytes match. Every new backup carries all audio again.
+
+**Suggestion.** Compare audio before marking it as a replacement. Let a later backup reuse unchanged audio from an earlier backup file.
+
+**Why it matters.** Faster backups and less disk use for large DJ libraries, which makes regular backups easier to keep.
+
+**Done when.** Identical audio is not written again, and a new backup can reuse unchanged audio.
+
 ## Suggested first change
 
-All items in this list are done. Review the list again when new code adds a gap.
+All items in section 2 to 4 are done. The items in section 5 are the next review list.
