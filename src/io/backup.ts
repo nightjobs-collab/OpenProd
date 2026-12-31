@@ -1,5 +1,6 @@
 import { parseProject } from "./songs.ts";
-import { unzip, zip } from "./zip.ts";
+import { throwIfCancelled, yieldToPage, type TaskOptions } from "./task.ts";
+import { readZipDirectory, readZipEntry, unzip, zip, zipStoredEntries, type ZipEntry, type ZipSource } from "./zip.ts";
 import type { DjTrack, Playlist } from "../dj/library.ts";
 import type { DeletedSong, DeletedVersion } from "./recently-deleted.ts";
 
@@ -34,7 +35,7 @@ export type BackupManifest = {
   settingTimes?: Record<string, number>;
 };
 
-export type BackupFile = { manifest: BackupManifest; files: Map<string, Uint8Array> };
+export type BackupFile = { manifest: BackupManifest; files: Map<string, Uint8Array | Blob> };
 
 // Local settings that belong to the user's work and preferences. Plugin trust and held-code approvals are
 // deliberately left out: those are safety approvals and must be given again on another browser.
@@ -335,6 +336,63 @@ export function packBackup(manifest: BackupManifest, files: Map<string, Uint8Arr
   return zip(entries);
 }
 
+export async function packBackupBlob(manifest: BackupManifest, files: Map<string, Uint8Array | Blob>, options: TaskOptions = {}): Promise<Blob> {
+  throwIfCancelled(options.signal);
+  const checked = validateBackup(manifest);
+  const sources: ZipSource[] = [{ name: "backup.json", data: JSON.stringify(checked), label: "Packing backup details..." }];
+  const total = checked.audio.length;
+  for (let i = 0; i < total; i++) {
+    const item = checked.audio[i];
+    const data = files.get(item.key);
+    const size = data instanceof Blob ? data.size : data?.length ?? -1;
+    if (!data || size !== item.size) fail("The backup is missing an audio file.");
+    sources.push({ name: item.file, data, label: `Packing audio file ${i + 1} of ${total}...` });
+  }
+  return zipStoredEntries(sources, options);
+}
+
+export async function unpackBackupBlob(file: Blob, options: TaskOptions = {}): Promise<BackupFile> {
+  const { signal, onProgress } = options;
+  throwIfCancelled(signal);
+  let entries: Map<string, ZipEntry>;
+  try {
+    entries = await readZipDirectory(file, { signal });
+  } catch (e) {
+    throwIfCancelled(signal);
+    fail("This is not an OpenProd backup file.");
+  }
+  const rawEntry = entries.get("backup.json");
+  if (!rawEntry) fail("This is not an OpenProd backup file.");
+  const rawData = await readZipEntry(file, rawEntry, { signal });
+  const raw = rawData instanceof Blob ? await rawData.text() : new TextDecoder().decode(rawData);
+  throwIfCancelled(signal);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    fail("This backup is damaged or incomplete.");
+  }
+  const manifest = validateBackup(parsed);
+  const total = 2 + manifest.audio.length;
+  onProgress?.({ done: 1, total, label: "Checking backup details..." });
+  const files = new Map<string, Uint8Array | Blob>();
+  for (let i = 0; i < manifest.audio.length; i++) {
+    throwIfCancelled(signal);
+    const item = manifest.audio[i];
+    const entry = entries.get(item.file);
+    if (!entry) fail("This backup is incomplete: an audio file is missing.");
+    const data = await readZipEntry(file, entry, { signal });
+    const size = data instanceof Blob ? data.size : data.length;
+    if (size !== item.size) fail("This backup is incomplete: an audio file is missing.");
+    files.set(item.key, data);
+    onProgress?.({ done: 2 + i, total, label: `Checking audio file ${i + 1} of ${manifest.audio.length}...` });
+    if ((i + 1) % 8 === 0) await yieldToPage();
+  }
+  throwIfCancelled(signal);
+  onProgress?.({ done: total, total, label: "Backup checked." });
+  return { manifest, files };
+}
+
 export async function unpackBackup(bytes: Uint8Array): Promise<BackupFile> {
   let entries: Map<string, Uint8Array>;
   try {
@@ -351,7 +409,7 @@ export async function unpackBackup(bytes: Uint8Array): Promise<BackupFile> {
     fail("This backup is damaged or incomplete.");
   }
   const manifest = validateBackup(parsed);
-  const files = new Map<string, Uint8Array>();
+  const files = new Map<string, Uint8Array | Blob>();
   for (const item of manifest.audio) {
     const data = entries.get(item.file);
     if (!data || data.length !== item.size) fail("This backup is incomplete: an audio file is missing.");
@@ -601,4 +659,28 @@ export function hasRestoreChanges(preview: RestorePreview): boolean {
     preview.audio.add.length > 0 || preview.audio.replace.length > 0 ||
     preview.settings.add.length > 0 || preview.settings.replace.length > 0 ||
     preview.activeChanged;
+}
+
+// Estimates the space a restore needs for changed data, with room for database overhead.
+export function restoreRequiredBytes(preview: RestorePreview, manifest: BackupManifest): number {
+  const enc = new TextEncoder();
+  const sizeOf = (value: unknown) => enc.encode(JSON.stringify(value)).length;
+  let bytes = 64 * 1024;
+  for (const item of [...preview.audio.add, ...preview.audio.replace]) bytes += item.size;
+  const songs = new Map(manifest.songs.map((song) => [song.id, song]));
+  for (const change of [...preview.songs.add, ...preview.songs.replace]) {
+    const song = songs.get(change.id);
+    if (song) bytes += enc.encode(song.json).length + enc.encode(song.name).length + 128;
+  }
+  for (const version of preview.versionsToAdd) bytes += enc.encode(version.json).length + enc.encode(version.name).length + 96;
+  for (const item of [...preview.deleted.add, ...preview.deleted.replace]) {
+    bytes += enc.encode(item.json).length + enc.encode(item.name).length + sizeOf(item.versions) + 96;
+  }
+  for (const item of [...preview.tracks.add, ...preview.tracks.replace]) bytes += sizeOf(item) + 64;
+  for (const item of [...preview.playlists.add, ...preview.playlists.replace]) bytes += sizeOf(item) + 64;
+  for (const item of [...preview.generated.add, ...preview.generated.replace]) bytes += sizeOf(item) + 64;
+  for (const item of [...preview.settings.add, ...preview.settings.replace]) {
+    bytes += enc.encode(item.key).length + enc.encode(manifest.settings[item.key] ?? "").length + 64;
+  }
+  return bytes;
 }

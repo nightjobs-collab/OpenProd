@@ -202,6 +202,8 @@ Ranked by value. Items marked Done are in the app. The rest are still ideas.
 
 **Done when.** A large backup or restore shows progress, can be stopped, and fails with a clear message when space runs out.
 
+**Status.** Done. Backup packs audio into a zip Blob in chunks. Restore reads the zip list without loading all audio, checks free space first, and writes audio files one at a time. Both tasks show a progress dialog with **Cancel**. A cancelled backup downloads nothing. A cancelled restore rolls back and leaves the device unchanged. Restore reports a clear message when space is too low. Tests cover progress, cancel, lazy audio and the space check.
+
 ### 5.4 Add scheduled backups and a backup age reminder
 
 **Current gap.** Backups run only when the user remembers to make one. The app does not show when the last backup was made.

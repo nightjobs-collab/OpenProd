@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import { demoProject } from "../src/core/project.ts";
 import { zip } from "../src/io/zip.ts";
 import {
-  BACKUP_FORMAT, BACKUP_VERSION, hasRestoreChanges, packBackup, restorePreview, settingLabel, unpackBackup, validateBackup,
+  BACKUP_FORMAT, BACKUP_VERSION, hasRestoreChanges, packBackup, packBackupBlob, restorePreview, restoreRequiredBytes,
+  settingLabel, unpackBackup, unpackBackupBlob, validateBackup,
 } from "../src/io/backup.ts";
 import { readSettingTimes, removeSetting, saveSetting } from "../src/io/local-times.ts";
+import { enoughSpace, freeSpace } from "../src/io/save-health.ts";
+import { isCancelled } from "../src/io/task.ts";
 
 function project(name = "Song") {
   const p = demoProject();
@@ -390,6 +393,75 @@ test("setting save times change only when the stored value changes", () => {
     if (old === undefined) delete globalThis.localStorage;
     else Object.defineProperty(globalThis, "localStorage", { value: old, configurable: true, writable: true });
   }
+});
+
+test("progressive backup zip reports progress, supports cancelling and reads audio lazily", async () => {
+  const audio = new Uint8Array(2_500_000).fill(7);
+  const m = validateBackup(manifest({
+    includesAudio: true,
+    songs: [song("s1", "Song", 10)],
+    audio: [
+      { key: "sample:big", type: "audio/wav", size: audio.length, file: "audio/0001.bin" },
+      { key: "track-1", type: "audio/mpeg", size: 3, file: "audio/0002.bin" },
+    ],
+  }));
+  const files = new Map([
+    ["sample:big", new Blob([audio], { type: "audio/wav" })],
+    ["track-1", new Uint8Array([1, 2, 3])],
+  ]);
+  const packed = [];
+  const blob = await packBackupBlob(m, files, { onProgress: (info) => packed.push(info) });
+  assert.ok(blob instanceof Blob);
+  assert.ok(packed.length >= 4, "the zip reports progress through large chunks");
+  assert.equal(packed.at(-1).done, packed.at(-1).total);
+
+  const read = [];
+  const loaded = await unpackBackupBlob(blob, { onProgress: (info) => read.push(info) });
+  assert.equal(loaded.manifest.audio.length, 2);
+  const lazy = loaded.files.get("sample:big");
+  assert.ok(lazy instanceof Blob, "stored audio stays in the source file until restore uses it");
+  assert.equal(lazy.size, audio.length);
+  const bytes = new Uint8Array(await lazy.arrayBuffer());
+  assert.equal(bytes[0], 7);
+  assert.equal(bytes.at(-1), 7);
+  const small = loaded.files.get("track-1");
+  assert.ok(small instanceof Blob);
+  assert.deepEqual([...new Uint8Array(await small.arrayBuffer())], [1, 2, 3]);
+  assert.ok(read.length >= 4);
+  assert.equal(read.at(-1).done, read.at(-1).total);
+
+  const packAbort = new AbortController();
+  await assert.rejects(() => packBackupBlob(m, files, {
+    signal: packAbort.signal,
+    onProgress: (info) => { if (info.done > 0) packAbort.abort(); },
+  }), (error) => { assert.equal(isCancelled(error), true); return true; });
+
+  const readAbort = new AbortController();
+  await assert.rejects(() => unpackBackupBlob(blob, {
+    signal: readAbort.signal,
+    onProgress: (info) => { if (info.done > 0) readAbort.abort(); },
+  }), (error) => { assert.equal(isCancelled(error), true); return true; });
+
+  const already = new AbortController();
+  already.abort();
+  await assert.rejects(() => unpackBackupBlob(blob, { signal: already.signal }),
+    (error) => { assert.equal(isCancelled(error), true); return true; });
+  await assert.rejects(() => packBackupBlob(m, new Map()), /missing an audio file/);
+  await assert.rejects(() => unpackBackupBlob(new Blob([new Uint8Array([1, 2, 3])])), /not an OpenProd backup/);
+});
+
+test("restore size checks include changed audio and refuse known low space", () => {
+  const m = validateBackup(manifest({
+    includesAudio: true,
+    songs: [song("s1", "Song", 10)],
+    audio: [{ key: "sample:a", type: "audio/wav", size: 1000, file: "audio/0001.bin" }],
+  }));
+  const preview = restorePreview(m, existing());
+  const needed = restoreRequiredBytes(preview, m);
+  assert.ok(needed > 1000 + 64 * 1024);
+  assert.equal(enoughSpace(freeSpace(0, needed + 1), needed), true);
+  assert.equal(enoughSpace(freeSpace(0, needed - 1), needed), false);
+  assert.equal(enoughSpace(freeSpace(NaN, NaN), needed), true, "unknown space still tries the restore");
 });
 
 test("backup archive carries audio bytes and checks for missing files", async () => {

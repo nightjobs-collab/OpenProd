@@ -270,8 +270,8 @@ export function select<T extends string>(value: T, options: [T, string][], onCha
   return s;
 }
 
-export function download(name: string, data: Uint8Array | string, type = "application/octet-stream") {
-  const blob = new Blob([data as BlobPart], { type });
+export function download(name: string, data: Uint8Array | string | Blob, type = "application/octet-stream") {
+  const blob = data instanceof Blob ? data : new Blob([data as BlobPart], { type });
   const a = h("a", { href: URL.createObjectURL(blob), download: name });
   document.body.appendChild(a);
   a.click();

@@ -399,6 +399,12 @@ export const ERROR_GUIDES = {
     action: "Choose a backup file exported from OpenProd",
     section: "a-backup-will-not-open-or-restore",
   },
+  backupNoSpace: {
+    failed: "Not enough free space to restore this backup",
+    cause: "This restore needs more room than the browser reports as free",
+    action: "Free some space and try again, because this device is unchanged",
+    section: "a-backup-will-not-open-or-restore",
+  },
   backupRestore: {
     failed: "Could not restore this backup",
     cause: "The file may be incomplete or browser storage may be full",

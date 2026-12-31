@@ -26,6 +26,11 @@ export function freeSpace(usage: number, quota: number): SpaceReport {
   return { known: true, free, ratio, low: free < LOW_SPACE_BYTES || ratio < LOW_SPACE_RATIO };
 }
 
+// Unknown space still lets a restore start, so the browser can report a quota error if it runs out.
+export function enoughSpace(report: SpaceReport, needed: number): boolean {
+  return !report.known || !Number.isFinite(needed) || needed <= 0 || report.free >= needed;
+}
+
 export function elapsed(now: number, at: number): string {
   const m = Math.max(0, Math.round((now - at) / 60000));
   if (m < 1) return "just now";

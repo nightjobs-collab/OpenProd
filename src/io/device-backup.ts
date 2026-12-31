@@ -7,6 +7,8 @@ import {
 import { ERROR_GUIDES, UserError } from "./error-guidance.ts";
 import { readSettingTimes, writeSettingTimes } from "./local-times.ts";
 import { pruneDeleted } from "./recently-deleted.ts";
+import { freeSpace, type SpaceReport } from "./save-health.ts";
+import { isCancelled, throwIfCancelled, yieldToPage, type TaskOptions } from "./task.ts";
 
 // Browser storage adapter for device backups. The pure format and preview rules live in backup.ts.
 
@@ -190,6 +192,15 @@ export async function audioStats(): Promise<{ count: number; bytes: number }> {
   return { count: library.blobs.size, bytes };
 }
 
+export async function deviceFreeSpace(): Promise<SpaceReport> {
+  try {
+    const est = await navigator.storage?.estimate?.();
+    return freeSpace(est?.usage ?? NaN, est?.quota ?? NaN);
+  } catch {
+    return freeSpace(NaN, NaN);
+  }
+}
+
 export async function existingDevice(): Promise<ExistingDevice> {
   const [songs, versions, library] = await Promise.all([readSongs(), readVersions(), readLibrary()]);
   const settings = readSettings();
@@ -207,8 +218,11 @@ export async function existingDevice(): Promise<ExistingDevice> {
   };
 }
 
-export async function captureBackup(options: { includeAudio: boolean }, now = Date.now()): Promise<{ manifest: BackupManifest; files: Map<string, Uint8Array> }> {
+export async function captureBackup(options: { includeAudio: boolean }, now = Date.now(), task: TaskOptions = {}): Promise<{ manifest: BackupManifest; files: Map<string, Blob> }> {
+  throwIfCancelled(task.signal);
+  task.onProgress?.({ done: 0, total: 1, label: "Collecting songs, library and settings..." });
   const [songs, allVersions, library] = await Promise.all([readSongs(), readVersions(), readLibrary()]);
+  throwIfCancelled(task.signal);
   const settings = readSettings();
   const times = readSettingTimes();
   const settingTimes: Record<string, number> = {};
@@ -235,17 +249,22 @@ export async function captureBackup(options: { includeAudio: boolean }, now = Da
     settings,
     ...(Object.keys(settingTimes).length ? { settingTimes } : {}),
   };
-  const files = new Map<string, Uint8Array>();
-  if (options.includeAudio) {
-    const ordered = [...library.blobs.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    let index = 0;
-    for (const [key, blob] of ordered) {
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      const file = `audio/${String(++index).padStart(4, "0")}.bin`;
-      manifest.audio.push({ key, type: blob.type || "application/octet-stream", size: bytes.length, file });
-      files.set(key, bytes);
-    }
+  const files = new Map<string, Blob>();
+  const ordered = options.includeAudio
+    ? [...library.blobs.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    : [];
+  const steps = Math.max(1, ordered.length);
+  let index = 0;
+  for (const [key, blob] of ordered) {
+    throwIfCancelled(task.signal);
+    const file = `audio/${String(++index).padStart(4, "0")}.bin`;
+    manifest.audio.push({ key, type: blob.type || "application/octet-stream", size: blob.size, file });
+    files.set(key, blob);
+    task.onProgress?.({ done: index, total: steps, label: `Collecting audio file ${index} of ${steps}...` });
+    if (index % 16 === 0) await yieldToPage();
   }
+  throwIfCancelled(task.signal);
+  task.onProgress?.({ done: steps, total: steps, label: "Backup details ready." });
   return { manifest: validateBackup(manifest), files };
 }
 
@@ -448,7 +467,7 @@ function snapshotExisting(snapshot: DeviceSnapshot): ExistingDevice {
   };
 }
 
-function backupPlan(manifest: BackupManifest, files: Map<string, Uint8Array>, preview: RestorePreview): RestorePlan {
+function backupPlan(manifest: BackupManifest, files: Map<string, Uint8Array | Blob>, preview: RestorePreview): RestorePlan {
   const plan = emptyPlan();
   const songs = new Map(manifest.songs.map((song) => [song.id, song]));
   for (const change of [...preview.songs.add, ...preview.songs.replace]) {
@@ -465,14 +484,11 @@ function backupPlan(manifest: BackupManifest, files: Map<string, Uint8Array>, pr
     plan.generatedPut.push({ key: "generated:" + item.id, value });
   }
   for (const item of [...preview.audio.add, ...preview.audio.replace]) {
-    const bytes = files.get(item.key);
-    if (!bytes || bytes.length !== item.size) throw new UserError(ERROR_GUIDES.backupIncomplete);
-    plan.audioPut.push({
-      key: item.key,
-      type: item.type,
-      size: item.size,
-      blob: new Blob([new Uint8Array(bytes)], { type: item.type }),
-    });
+    const data = files.get(item.key);
+    const size = data instanceof Blob ? data.size : data?.length ?? -1;
+    if (!data || size !== item.size) throw new UserError(ERROR_GUIDES.backupIncomplete);
+    const blob = data instanceof Blob ? data.slice(0, data.size, item.type) : new Blob([new Uint8Array(data)], { type: item.type });
+    plan.audioPut.push({ key: item.key, type: item.type, size: item.size, blob });
   }
   for (const item of [...preview.settings.add, ...preview.settings.replace]) {
     plan.settingsPut[item.key] = manifest.settings[item.key];
@@ -613,40 +629,67 @@ async function applyHistory(plan: RestorePlan) {
   } finally { db.close(); }
 }
 
-async function applyLibrary(plan: RestorePlan) {
-  if (!plan.tracksPut.length && !plan.tracksDelete.length &&
-      !plan.playlistsPut.length && !plan.playlistsDelete.length &&
-      !plan.generatedPut.length && !plan.generatedDelete.length &&
-      !plan.audioPut.length && !plan.audioDelete.length) return;
+async function applyLibrary(plan: RestorePlan, hooks?: TaskOptions) {
+  const hasMeta = plan.tracksPut.length > 0 || plan.tracksDelete.length > 0 ||
+    plan.playlistsPut.length > 0 || plan.playlistsDelete.length > 0 ||
+    plan.generatedPut.length > 0 || plan.generatedDelete.length > 0 ||
+    plan.audioDelete.length > 0 || (!hooks && plan.audioPut.length > 0);
+  if (!hasMeta && !plan.audioPut.length) return;
   const db = await openDb("openprod-library", 2, upgradeLibrary);
   try {
-    await writeTx(db, ["tracks", "playlists", "audio"], (transaction) => {
-      const tracks = transaction.objectStore("tracks");
-      for (const id of plan.tracksDelete) tracks.delete(id);
-      for (const track of plan.tracksPut) tracks.put(track);
-      const playlists = transaction.objectStore("playlists");
-      for (const id of plan.playlistsDelete) playlists.delete(id);
-      for (const playlist of plan.playlistsPut) playlists.put(playlist);
-      const audio = transaction.objectStore("audio");
-      for (const key of plan.generatedDelete) audio.delete(key);
-      for (const item of plan.generatedPut) audio.put(item.value, item.key);
-      for (const key of plan.audioDelete) {
-        audio.delete(key);
-        audio.delete("wave:" + key);
+    if (hasMeta) {
+      await writeTx(db, ["tracks", "playlists", "audio"], (transaction) => {
+        const tracks = transaction.objectStore("tracks");
+        for (const id of plan.tracksDelete) tracks.delete(id);
+        for (const track of plan.tracksPut) tracks.put(track);
+        const playlists = transaction.objectStore("playlists");
+        for (const id of plan.playlistsDelete) playlists.delete(id);
+        for (const playlist of plan.playlistsPut) playlists.put(playlist);
+        const audio = transaction.objectStore("audio");
+        for (const key of plan.generatedDelete) audio.delete(key);
+        for (const item of plan.generatedPut) audio.put(item.value, item.key);
+        for (const key of plan.audioDelete) {
+          audio.delete(key);
+          audio.delete("wave:" + key);
+        }
+        if (!hooks) {
+          for (const item of plan.audioPut) {
+            audio.delete("wave:" + item.key);
+            audio.put(item.blob, item.key);
+          }
+        }
+      });
+    }
+    if (hooks && plan.audioPut.length) {
+      const total = plan.audioPut.length;
+      for (let i = 0; i < total; i++) {
+        throwIfCancelled(hooks.signal);
+        const item = plan.audioPut[i];
+        await writeTx(db, ["audio"], (transaction) => {
+          const audio = transaction.objectStore("audio");
+          audio.delete("wave:" + item.key);
+          audio.put(item.blob, item.key);
+        });
+        throwIfCancelled(hooks.signal);
+        hooks.onProgress?.({ done: i + 1, total: total + 1, label: `Restoring audio file ${i + 1} of ${total}...` });
+        await yieldToPage();
+        throwIfCancelled(hooks.signal);
       }
-      for (const item of plan.audioPut) {
-        audio.delete("wave:" + item.key);
-        audio.put(item.blob, item.key);
-      }
-    });
+    }
   } finally { db.close(); }
 }
 
-async function applyPlan(plan: RestorePlan): Promise<void> {
+async function applyPlan(plan: RestorePlan, hooks?: TaskOptions): Promise<void> {
+  if (hooks) {
+    throwIfCancelled(hooks.signal);
+    hooks.onProgress?.({ done: 0, total: plan.audioPut.length + 1, label: "Writing settings and library..." });
+  }
   applySettings(plan);
   await applySongs(plan);
+  if (hooks) throwIfCancelled(hooks.signal);
   await applyHistory(plan);
-  await applyLibrary(plan);
+  if (hooks) throwIfCancelled(hooks.signal);
+  await applyLibrary(plan, hooks);
 }
 
 // Deletes audio that the target state does not have before writing, to free space for a rollback or undo.
@@ -666,7 +709,7 @@ async function freeAudio(plan: RestorePlan): Promise<void> {
 
 type JournalKind = "restore" | "undo";
 
-async function applyWithJournal(plan: RestorePlan, snapshot: DeviceSnapshot, finish: () => Promise<void>, kind: JournalKind): Promise<void> {
+async function applyWithJournal(plan: RestorePlan, snapshot: DeviceSnapshot, finish: () => Promise<void>, kind: JournalKind, hooks?: TaskOptions): Promise<void> {
   const incomplete = kind === "undo" ? ERROR_GUIDES.backupUndoIncomplete : ERROR_GUIDES.backupRestoreIncomplete;
   const unchanged = kind === "undo" ? ERROR_GUIDES.backupUndoUnchanged : ERROR_GUIDES.backupRestoreUnchanged;
   let pending: PendingRecord | undefined;
@@ -683,7 +726,8 @@ async function applyWithJournal(plan: RestorePlan, snapshot: DeviceSnapshot, fin
   }
   try {
     await freeAudio(plan);
-    await applyPlan(plan);
+    await applyPlan(plan, hooks);
+    if (hooks) throwIfCancelled(hooks.signal);
     await finish();
   } catch (e) {
     try {
@@ -694,6 +738,7 @@ async function applyWithJournal(plan: RestorePlan, snapshot: DeviceSnapshot, fin
     } catch (rollbackError) {
       throw new UserError(incomplete, rollbackError);
     }
+    if (isCancelled(e)) throw e;
     throw new UserError(unchanged, e);
   }
 }
@@ -739,14 +784,24 @@ export async function undoRestore(): Promise<void> {
   await applyWithJournal(plan, snapshot, clearRestorePoints, "undo");
 }
 
-export async function applyBackup(manifest: BackupManifest, files: Map<string, Uint8Array>, choice: RestoreChoice): Promise<RestorePreview> {
+export async function applyBackup(
+  manifest: BackupManifest,
+  files: Map<string, Uint8Array | Blob>,
+  choice: RestoreChoice,
+  task: TaskOptions = {},
+): Promise<RestorePreview> {
+  throwIfCancelled(task.signal);
   const snapshot = await captureSnapshot();
+  throwIfCancelled(task.signal);
   const existing = snapshotExisting(snapshot);
   const preview = restorePreview(manifest, existing, choice);
   if (!snapshotExistingHasChanges(preview)) return preview;
   const plan = backupPlan(manifest, files, preview);
   if (!planHasChanges(plan)) return preview;
-  await applyWithJournal(plan, snapshot, async () => { await promotePending(); }, "restore");
+  const total = plan.audioPut.length + 1;
+  task.onProgress?.({ done: 0, total, label: "Saving a restore point..." });
+  await applyWithJournal(plan, snapshot, async () => { await promotePending(); }, "restore", task);
+  task.onProgress?.({ done: total, total, label: "Restore complete." });
   return preview;
 }
 

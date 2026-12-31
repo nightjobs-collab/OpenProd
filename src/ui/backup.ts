@@ -1,13 +1,19 @@
 import { saved } from "../io/songs.ts";
-import { formatSize } from "../io/save-health.ts";
+import { enoughSpace, formatSize } from "../io/save-health.ts";
 import {
-  BACKUP_EXTENSION, hasRestoreChanges, packBackup, restorePreview, unpackBackup,
+  BACKUP_EXTENSION, hasRestoreChanges, packBackupBlob, restorePreview, restoreRequiredBytes, unpackBackupBlob,
   type BackupAudio, type BackupFile, type BackupManifest, type ExistingDevice, type RestorePreview,
 } from "../io/backup.ts";
-import { applyBackup, audioStats, captureBackup, existingDevice, restorePointInfo, undoRestore } from "../io/device-backup.ts";
+import { applyBackup, audioStats, captureBackup, deviceFreeSpace, existingDevice, restorePointInfo, undoRestore } from "../io/device-backup.ts";
 import { ERROR_GUIDES, UserError } from "../io/error-guidance.ts";
+import { cancelledError, isCancelled } from "../io/portable.ts";
+import type { ProgressInfo } from "../io/task.ts";
 import { app } from "./app.ts";
 import { button, download, h, icon, pickFile, setErrorText, toast, toastError } from "./dom.ts";
+import { progressDialog, type ProgressHandle } from "./progress.ts";
+
+export const BACKUP_CANCELLED = "Backup cancelled. Nothing was downloaded.";
+export const RESTORE_CANCELLED = "Restore cancelled. The device is unchanged.";
 
 // Only pending edits need a save before a backup or restore. An unchanged song keeps its old save time,
 // so a newer copy in a backup can still replace an older one on this device.
@@ -52,21 +58,38 @@ export function openBackupDialog() {
   const go = button("Back up this device", async () => {
     go.disabled = true;
     status.className = "";
-    status.textContent = "Saving the current song...";
+    const ui = progressDialog("Backing up this device", "Saving the current song...");
+    const stage = (start: number, span: number) => (info: ProgressInfo) => {
+      const ratio = info.total > 0 ? Math.min(1, Math.max(0, info.done / info.total)) : 0;
+      ui.update(start + span * ratio, 100, info.label);
+    };
     try {
       await keepCurrent("back up this device");
-      status.textContent = "Collecting songs, library and settings...";
-      const { manifest, files } = await captureBackup({ includeAudio: include.checked });
-      status.textContent = "Packing backup...";
-      const bytes = packBackup(manifest, files);
+      const { manifest, files } = await captureBackup({ includeAudio: include.checked }, undefined, {
+        signal: ui.signal,
+        onProgress: stage(0, 20),
+      });
+      const file = await packBackupBlob(manifest, files, {
+        signal: ui.signal,
+        onProgress: stage(20, 80),
+      });
+      if (ui.signal.aborted) throw cancelledError();
+      ui.update(100, 100, "Finishing backup...");
+      ui.close();
       const date = new Date(manifest.createdAt).toISOString().slice(0, 10);
-      download(`openprod-device-${date}${BACKUP_EXTENSION}`, bytes, "application/zip");
+      download(`openprod-device-${date}${BACKUP_EXTENSION}`, file, "application/zip");
       const audioNote = manifest.includesAudio ? count(manifest.audio.length, "audio file") : "no audio";
-      status.textContent = `Backup saved: ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(manifest.deleted.length, "recently deleted song")}, ${count(manifest.tracks.length, "DJ track")}, ${audioNote}, ${formatSize(bytes.length)}. Keep the file somewhere safe.`;
+      status.textContent = `Backup saved: ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(manifest.deleted.length, "recently deleted song")}, ${count(manifest.tracks.length, "DJ track")}, ${audioNote}, ${formatSize(file.size)}. Keep the file somewhere safe.`;
       go.textContent = "Back up again";
     } catch (e) {
-      status.className = "bad";
-      setErrorText(status, e, ERROR_GUIDES.backupSave);
+      ui.close();
+      if (isCancelled(e)) {
+        status.className = "";
+        status.textContent = BACKUP_CANCELLED;
+      } else {
+        status.className = "bad";
+        setErrorText(status, e, ERROR_GUIDES.backupSave);
+      }
     } finally {
       go.disabled = false;
     }
@@ -222,23 +245,42 @@ function previewContent(preview: RestorePreview, manifest: BackupManifest) {
 export async function openRestoreBackup() {
   const [file] = await pickFile(`${BACKUP_EXTENSION},.zip`);
   if (!file) return;
-  let loaded: BackupFile;
+  let loaded: BackupFile | undefined;
+  let existingData: ExistingDevice | undefined;
+  const readUi = progressDialog("Restoring backup", "Reading backup...");
   try {
     await keepCurrent("restore a backup");
-    toast("Reading backup...");
-    loaded = await unpackBackup(new Uint8Array(await file.arrayBuffer()));
+    try {
+      loaded = await unpackBackupBlob(file, {
+        signal: readUi.signal,
+        onProgress: (info) => {
+          const ratio = info.total > 0 ? Math.min(1, Math.max(0, info.done / info.total)) : 0;
+          readUi.update(ratio * 80, 100, info.label);
+        },
+      });
+    } catch (e) {
+      if (isCancelled(e)) throw e;
+      throw new UserError(ERROR_GUIDES.backupRead, e);
+    }
+    if (readUi.signal.aborted) throw cancelledError();
+    readUi.update(80, 100, "Checking this device...");
+    try {
+      existingData = await existingDevice();
+    } catch (e) {
+      if (isCancelled(e)) throw e;
+      throw new UserError(ERROR_GUIDES.backupDevice, e);
+    }
+    if (readUi.signal.aborted) throw cancelledError();
+    readUi.close();
   } catch (e) {
-    toastError(e, ERROR_GUIDES.backupRead);
+    readUi.close();
+    if (isCancelled(e)) toast(RESTORE_CANCELLED);
+    else toastError(e, ERROR_GUIDES.backupRead);
     return;
   }
-  let existing: ExistingDevice;
-  try {
-    existing = await existingDevice();
-  } catch (e) {
-    toastError(e, ERROR_GUIDES.backupDevice);
-    return;
-  }
+  if (!loaded || !existingData) return;
   const { manifest, files } = loaded;
+  const existing = existingData;
   let overwriteNewer = false;
 
   const dialog = h("dialog", { class: "song-dialog backup-dialog", "aria-label": "Restore from backup" });
@@ -249,19 +291,42 @@ export async function openRestoreBackup() {
     restore.disabled = true;
     choiceHost.querySelectorAll("input").forEach((input) => { input.disabled = true; });
     status.className = "";
-    status.textContent = "Restoring...";
+    status.textContent = "Checking free space...";
+    let ui: ProgressHandle | null = null;
     try {
-      await applyBackup(manifest, files, { overwriteNewer });
+      const choice = { overwriteNewer };
+      const preview = restorePreview(manifest, existing, choice);
+      const needed = restoreRequiredBytes(preview, manifest);
+      const space = await deviceFreeSpace();
+      if (!enoughSpace(space, needed)) throw new UserError(ERROR_GUIDES.backupNoSpace);
+      ui = progressDialog("Restoring backup", "Preparing restore...");
+      await applyBackup(manifest, files, choice, {
+        signal: ui.signal,
+        onProgress: (info) => ui?.update(info.done, info.total, info.label),
+      });
+      if (ui.signal.aborted) throw cancelledError();
+      ui.update(1, 1, "Restored. Reloading the studio...");
+      ui.close();
       status.textContent = "Restored. Reloading the studio...";
       dialog.close();
       setTimeout(() => location.reload(), 300);
     } catch (e) {
-      status.className = "bad";
-      setErrorText(status, e, ERROR_GUIDES.backupRestoreUnchanged);
-      const needsReload = e instanceof UserError && e.guidance === ERROR_GUIDES.backupRestoreIncomplete;
-      restore.disabled = needsReload || !hasRestoreChanges(restorePreview(manifest, existing, { overwriteNewer }));
-      restore.title = needsReload ? "Reload the page to finish recovery." : restore.disabled ? "Nothing to restore." : "";
-      choiceHost.querySelectorAll("input").forEach((input) => { input.disabled = needsReload; });
+      ui?.close();
+      if (isCancelled(e)) {
+        status.className = "";
+        status.textContent = RESTORE_CANCELLED;
+        const canRetry = hasRestoreChanges(restorePreview(manifest, existing, { overwriteNewer }));
+        restore.disabled = !canRetry;
+        restore.title = restore.disabled ? "Nothing to restore." : "";
+        choiceHost.querySelectorAll("input").forEach((input) => { input.disabled = false; });
+      } else {
+        status.className = "bad";
+        setErrorText(status, e, ERROR_GUIDES.backupRestoreUnchanged);
+        const needsReload = e instanceof UserError && e.guidance === ERROR_GUIDES.backupRestoreIncomplete;
+        restore.disabled = needsReload || !hasRestoreChanges(restorePreview(manifest, existing, { overwriteNewer }));
+        restore.title = needsReload ? "Reload the page to finish recovery." : restore.disabled ? "Nothing to restore." : "";
+        choiceHost.querySelectorAll("input").forEach((input) => { input.disabled = needsReload; });
+      }
     }
   }, { class: "primary" });
 
