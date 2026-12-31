@@ -8,6 +8,7 @@ import { isBeat, rows } from "./beat.ts";
 import { wordmark } from "../brand.ts";
 import { needle } from "../record.ts";
 import { reducedMotion } from "../motion.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 export type Route = "record" | "beat" | "guide" | "dj" | "sound" | "studio" | "resume" | "recovery";
 export const simple = { active: false, page: 0 };
@@ -16,7 +17,7 @@ export const narrowBeat = matchMedia("(max-width: 1019px)");
 
 export function chooseMode(on: boolean) {
   simple.active = on;
-  localStorage.setItem(modeKey, on ? "simple" : "studio");
+  saveSetting(modeKey, on ? "simple" : "studio");
   app.view = "session";
   app.rememberView();
   if (on) {

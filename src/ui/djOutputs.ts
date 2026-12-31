@@ -4,6 +4,7 @@ import { ERROR_GUIDES, UserError } from "../io/error-guidance.ts";
 import { app } from "./app.ts";
 import { button, h, select, toastError } from "./dom.ts";
 import { DECKS, type Deck } from "../dj/deck.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 const STORE = "openprod-dj-out";
 const SPLIT = "split"; // main in the left ear, headphones in the right
@@ -12,7 +13,7 @@ const prefs: Prefs = { mixer: false, phones: "off", decks: [], studio: "ch:0", m
 try { Object.assign(prefs, JSON.parse(localStorage.getItem(STORE) ?? "{}")); } catch { /* start fresh */ }
 // One pair of channels per deck, in order, like the channels on a mixer.
 prefs.decks = DECKS.map((_, i) => prefs.decks[i] ?? `ch:${i * 2}`);
-const save = () => { try { localStorage.setItem(STORE, JSON.stringify(prefs)); } catch { /* lasts until the page closes */ } };
+const save = () => { try { saveSetting(STORE, JSON.stringify(prefs)); } catch { /* lasts until the page closes */ } };
 
 let decks: Deck[] = [];
 const direct = new Map<Deck, AudioNode>(); // each deck on its way to a hardware mixer

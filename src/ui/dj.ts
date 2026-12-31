@@ -18,6 +18,7 @@ import { needle } from "../record.ts";
 import { MIME, decodeFile, encodeAudio, extOf } from "../io/audio.ts";
 import { exportPref } from "./master.ts";
 import { uid } from "../core/project.ts";
+import { saveSetting } from "../io/local-times.ts";
 import { a11y, cueColor, deckColors, tc, textOn } from "./theme.ts";
 import { loadSample } from "../sounds/library.ts";
 import { Controls } from "../core/controls.ts";
@@ -88,7 +89,7 @@ function useDecks(n: 2 | 4) {
   for (const d of dj.made.slice(n)) d.setCue(false);
   if (dj.master !== null && dj.master >= n) dj.master = null;
   if (dj.automix && Math.max(dj.automix.from, dj.automix.to) >= n) stopAutomix();
-  localStorage.setItem("openprod-decks", String(n));
+  saveSetting("openprod-decks", String(n));
   djOut.use(dj.decks);
   applyXfader();
 }
@@ -863,7 +864,7 @@ function decksView(): HTMLElement {
       button(h("span", null, icon("headphones"), djOut.label), () => djOut.open(), { class: `xs phones-setup ${djOut.on && djOut.ready ? "on" : ""}`, title: "Choose where the headphones and the decks come out" })),
     djOut.on ? h("div", { class: "row center phones" }, dial("[Master].headMix", "Mix"), dial("[Master].headGain", "Phones")) : null,
     h("div", { class: "row center automix" },
-      button("Auto sync", () => { dj.autoSync = !dj.autoSync; localStorage.setItem("openprod-autosync", dj.autoSync ? "1" : "0"); refresh(); }, { class: `xs ${dj.autoSync ? "on" : ""}`, title: "A deck that starts while another plays locks to it on the beat" }),
+      button("Auto sync", () => { dj.autoSync = !dj.autoSync; saveSetting("openprod-autosync", dj.autoSync ? "1" : "0"); refresh(); }, { class: `xs ${dj.autoSync ? "on" : ""}`, title: "A deck that starts while another plays locks to it on the beat" }),
       dj.automix
         ? button(dj.automix.phase === "wait" ? "Waiting for the phrase..." : "Stop auto mix", stopAutomix, { class: "xs on warn", title: "Cancel the transition" })
         : button("Auto mix", () => startAutomix(), { class: "xs", title: "Start the other deck on the next phrase and blend into it with a bass swap" }),
@@ -994,7 +995,7 @@ function libraryView(): HTMLElement {
         app.render();
       }, { class: "xs ghost" }),
       h("label", { class: "xs muted", title: "Where these files live on your computer, for the XML and NML exports. USB exports fill this in themselves." }, "Music folder",
-        h("input", { class: "path-in", value: dj.folder, onchange: (e: Event) => { dj.folder = (e.target as HTMLInputElement).value; localStorage.setItem("openprod-music-folder", dj.folder); } }))),
+        h("input", { class: "path-in", value: dj.folder, onchange: (e: Event) => { dj.folder = (e.target as HTMLInputElement).value; saveSetting("openprod-music-folder", dj.folder); } }))),
     h("div", { class: "lib-main" },
       h("div", { class: "toolbar" }, search,
         button(h("span", null, icon("plus"), "Import audio"), async () => importFiles(await pickFile("audio/*,.aif,.aiff,.flac,.m4a,.opus", true)), { class: "xs" }),

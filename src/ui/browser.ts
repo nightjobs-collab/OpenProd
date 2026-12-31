@@ -9,6 +9,7 @@ import { defaultSynth, uid, type FxType, type Track, type Zone } from "../core/p
 import { SYNTH_PRESETS } from "../sounds/presets.ts";
 import { KITS, PACKS, factoryHits, factoryInsts, lighten, loadSample, parseSfz, resolveKit, samplerFor, vcslHits, vcslInsts, type LibHit, type LibInst } from "../sounds/library.ts";
 import { library as store } from "../dj/library.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 type Section = "sounds" | "drums" | "instruments" | "samples" | "effects" | "packs";
 const SECTIONS: [Section, string][] = [
@@ -31,7 +32,7 @@ export const browser = {
 
 export function toggleBrowser(v = !browser.open) {
   browser.open = v;
-  localStorage.setItem("openprod-browser", v ? "1" : "0");
+  saveSetting("openprod-browser", v ? "1" : "0");
   app.render();
 }
 
@@ -239,7 +240,7 @@ export async function saveGenerated(name:string, audio:Blob) {
 
 const USER_KEY = "openprod-user-samples";
 const userSamples: LibHit[] = JSON.parse(localStorage.getItem(USER_KEY) ?? "[]");
-const saveUserSamples = () => localStorage.setItem(USER_KEY, JSON.stringify(userSamples.slice(0, 500)));
+const saveUserSamples = () => saveSetting(USER_KEY, JSON.stringify(userSamples.slice(0, 500)));
 
 // ---------- rows per section ----------
 

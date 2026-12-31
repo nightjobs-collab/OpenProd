@@ -7,6 +7,7 @@ import { addBufferToLibrary } from "./dj.ts";
 import { needle } from "../record.ts";
 import { drawWave } from "./wave.ts";
 import type { MasterReport } from "../master/match.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 const st = {
   mix: null as AudioBuffer | null, mixName: "",
@@ -25,7 +26,7 @@ async function decode(f: File) {
   return b;
 }
 export const exportPref = { format: (localStorage.getItem("openprod-export-format") ?? "wav24") as ExportFormat };
-export function setExportFormat(f: ExportFormat) { exportPref.format = f; localStorage.setItem("openprod-export-format", f); }
+export function setExportFormat(f: ExportFormat) { exportPref.format = f; saveSetting("openprod-export-format", f); }
 const chans = (b: AudioBuffer) => [b.getChannelData(0).slice(), (b.numberOfChannels > 1 ? b.getChannelData(1) : b.getChannelData(0)).slice()];
 
 function resample(b: AudioBuffer, sr: number): Promise<AudioBuffer> {

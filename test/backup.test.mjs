@@ -5,6 +5,7 @@ import { zip } from "../src/io/zip.ts";
 import {
   BACKUP_FORMAT, BACKUP_VERSION, hasRestoreChanges, packBackup, restorePreview, settingLabel, unpackBackup, validateBackup,
 } from "../src/io/backup.ts";
+import { readSettingTimes, removeSetting, saveSetting } from "../src/io/local-times.ts";
 
 function project(name = "Song") {
   const p = demoProject();
@@ -53,10 +54,18 @@ test("a backup is checked before restore and safety approvals are never carried"
   assert.throws(() => validateBackup(manifest({ songs: [{ ...song("s1", "Bad", 10), json: "{bad" }] })), /cannot be read/);
   assert.throws(() => validateBackup(manifest({ includesAudio: false, audio: [{ key: "sample:a", type: "audio/wav", size: 1, file: "audio/0001.bin" }] })), /says it has no audio/);
   assert.throws(() => validateBackup(manifest({ tracks: [{ id: "t1" }] })), /DJ track in this backup cannot be read/);
+  assert.throws(() => validateBackup(manifest({ tracks: [{ ...track("t1"), updated: "soon" }] })), /DJ track in this backup cannot be read/);
+  assert.throws(() => validateBackup(manifest({ playlists: [{ id: "p1", name: "List", tracks: [], updated: -1 }] })), /playlist in this backup cannot be read/);
+  assert.throws(() => validateBackup(manifest({ generated: [{ id: "g1", name: "Loop", updated: "later" }] })), /Generated sample data in this backup cannot be read/);
+  assert.throws(() => validateBackup(manifest({ settings: { "openprod-theme": "x" }, settingTimes: "soon" })), /Setting times in this backup cannot be read/);
+  assert.throws(() => validateBackup(manifest({ settings: { "openprod-theme": "x" }, settingTimes: { "openprod-theme": -1 } })), /A setting time in this backup cannot be read/);
   assert.throws(() => validateBackup(manifest({ includesAudio: true, audio: [{ key: "sample:a", type: "audio/wav", size: 1, file: "../a.bin" }] })), /invalid file name/);
 
   const checked = validateBackup(manifest({
     songs: [song("s1", "Song", 10)],
+    tracks: [{ ...track("t1"), updated: 1234 }],
+    playlists: [{ id: "p1", name: "List", tracks: [], updated: 2345 }],
+    generated: [{ id: "g1", name: "Loop", updated: 3456 }],
     samples: "ignored",
     settings: {
       "openprod-theme": "{\"name\":\"Mine\"}",
@@ -66,8 +75,18 @@ test("a backup is checked before restore and safety approvals are never carried"
       "openprod-unread-code": "[\"code\"]",
       "openprod-session": "{\"at\":1}",
     },
+    settingTimes: {
+      "openprod-theme": 123,
+      "openprod-view-s1": 456,
+      "openprod-view-gone": 789,
+      "openprod-unknown": 100,
+    },
   }));
   assert.deepEqual(Object.keys(checked.settings).sort(), ["openprod-theme", "openprod-view-s1"]);
+  assert.deepEqual(checked.settingTimes, { "openprod-theme": 123, "openprod-view-s1": 456 });
+  assert.equal(checked.tracks[0].updated, 1234);
+  assert.equal(checked.playlists[0].updated, 2345);
+  assert.equal(checked.generated[0].updated, 3456);
   assert.equal(checked.format, BACKUP_FORMAT);
   assert.equal(checked.version, BACKUP_VERSION);
 });
@@ -216,17 +235,29 @@ test("recently deleted songs and their earlier versions travel in a backup", asy
   assert.deepEqual(older.deleted, [], "backups made before Recently deleted was added still open");
 });
 
-test("restore preview adds, replaces and skips identical recently deleted songs", () => {
+test("restore preview adds, replaces, keeps newer and skips identical recently deleted songs", () => {
   const same = deletedSong("same", "Same", 100, [deletedVersion(50, "Same old")]);
   const local = deletedSong("replace", "Local bin copy", 300, [deletedVersion(250, "Local old")]);
   const backup = deletedSong("replace", "Backup bin copy", 200, [deletedVersion(150, "Backup old")]);
+  const olderLocal = deletedSong("older", "Old local copy", 100);
+  const olderBackup = deletedSong("older", "Backup newer copy", 200);
   const fresh = deletedSong("fresh", "Fresh", 80);
-  const preview = restorePreview(manifest({ deleted: [same, backup, fresh] }), existing({ deleted: [same, local] }));
+  const localDevice = existing({ deleted: [same, local, olderLocal] });
+  const file = manifest({ deleted: [same, backup, fresh, olderBackup] });
+  const preview = restorePreview(file, localDevice);
   assert.deepEqual(preview.deleted.add.map((item) => item.id), ["fresh"]);
-  assert.deepEqual(preview.deleted.replace.map((item) => item.id), ["replace"]);
-  assert.equal(preview.deleted.replace[0].versions.length, 1);
+  assert.deepEqual(preview.deleted.replace.map((item) => item.id), ["older"]);
+  assert.equal(preview.deleted.replace[0].versions.length, 0);
+  assert.deepEqual(preview.deleted.keep.map((item) => item.id), ["replace"]);
+  assert.deepEqual(preview.deleted.newer.map((item) => item.id), ["replace"]);
   assert.equal(preview.deleted.same, 1);
   assert.equal(hasRestoreChanges(preview), true);
+
+  const overwrite = restorePreview(file, localDevice, { overwriteNewer: true });
+  assert.deepEqual(overwrite.deleted.replace.map((item) => item.id).sort(), ["older", "replace"]);
+  assert.equal(overwrite.deleted.replace.find((item) => item.id === "replace").versions.length, 1);
+  assert.equal(overwrite.deleted.keep.length, 0);
+  assert.deepEqual(overwrite.deleted.newer.map((item) => item.id), ["replace"]);
 
   const matching = restorePreview(manifest({ deleted: [same] }), existing({ deleted: [same] }));
   assert.equal(matching.deleted.add.length, 0);
@@ -235,12 +266,130 @@ test("restore preview adds, replaces and skips identical recently deleted songs"
   assert.equal(hasRestoreChanges(matching), false);
 });
 
+test("newer local data in every section stays unless the user chooses to replace it", () => {
+  const backupTrack = { ...track("t1", "Backup track"), cues: [{ n: 0, sec: 1, name: "Backup cue" }], updated: 1000 };
+  const localTrack = { ...track("t1", "Local track"), cues: [{ n: 0, sec: 2, name: "Local cue" }], added: 10, updated: 2000 };
+  const backup = manifest({
+    includesAudio: true,
+    deleted: [deletedSong("d1", "Backup gone", 200)],
+    tracks: [backupTrack],
+    playlists: [
+      { id: "p1", name: "Backup list", tracks: [], updated: 1000 },
+      { id: "p2", name: "Backup older list", tracks: [], updated: 1000 },
+    ],
+    generated: [{ id: "g1", name: "Backup loop", updated: 1000 }],
+    audio: [
+      { key: "t1", type: "audio/wav", size: 10, file: "audio/0001.bin" },
+      { key: "sample:g1", type: "audio/wav", size: 4, file: "audio/0002.bin" },
+    ],
+    settings: {
+      "openprod-theme": "backup-theme",
+      "openprod-layout": "backup-layout",
+      "openprod-recipes-v1": "backup-recipes",
+      "openprod-a11y": "backup-a11y",
+    },
+    settingTimes: { "openprod-theme": 1000, "openprod-layout": 500, "openprod-recipes-v1": 1000 },
+  });
+  const localDevice = existing({
+    deleted: [deletedSong("d1", "Local gone", 300)],
+    tracks: [localTrack],
+    playlists: [
+      { id: "p1", name: "Local list", tracks: ["t1"], updated: 2000 },
+      { id: "p2", name: "Local older list", tracks: [], updated: 500 },
+    ],
+    generated: [{ id: "g1", name: "Local loop", updated: 2000 }],
+    audioKeys: ["t1", "sample:g1"],
+    settings: {
+      "openprod-theme": "local-theme",
+      "openprod-layout": "local-layout",
+      "openprod-recipes-v1": "local-recipes",
+    },
+    settingTimes: { "openprod-theme": 2000, "openprod-layout": 300, "openprod-recipes-v1": 2000 },
+  });
+
+  const keep = restorePreview(backup, localDevice);
+  assert.deepEqual(keep.deleted.keep.map((x) => x.id), ["d1"]);
+  assert.deepEqual(keep.deleted.newer.map((x) => x.id), ["d1"]);
+  assert.equal(keep.deleted.replace.length, 0);
+  assert.deepEqual(keep.tracks.keep.map((x) => x.id), ["t1"]);
+  assert.deepEqual(keep.tracks.newer.map((x) => x.id), ["t1"]);
+  assert.equal(keep.tracks.replace.length, 0);
+  assert.deepEqual(keep.playlists.keep.map((x) => x.id), ["p1"]);
+  assert.deepEqual(keep.playlists.replace.map((x) => x.id), ["p2"]);
+  assert.deepEqual(keep.playlists.newer.map((x) => x.id), ["p1"]);
+  assert.deepEqual(keep.generated.keep.map((x) => x.id), ["g1"]);
+  assert.deepEqual(keep.generated.newer.map((x) => x.id), ["g1"]);
+  assert.equal(keep.generated.replace.length, 0);
+  assert.deepEqual(keep.audio.keep.map((x) => x.key), ["t1", "sample:g1"]);
+  assert.deepEqual(keep.audio.newer.map((x) => x.key), ["t1", "sample:g1"]);
+  assert.equal(keep.audio.replace.length, 0);
+  assert.equal(keep.audio.byRole.dj.replace, 0);
+  assert.equal(keep.audio.byRole.sample.replace, 0);
+  assert.deepEqual(keep.settings.keep.map((x) => x.key).sort(), ["openprod-recipes-v1", "openprod-theme"]);
+  assert.deepEqual(keep.settings.newer.map((x) => x.key).sort(), ["openprod-recipes-v1", "openprod-theme"]);
+  assert.deepEqual(keep.settings.replace.map((x) => x.key), ["openprod-layout"]);
+  assert.deepEqual(keep.settings.add.map((x) => x.key), ["openprod-a11y"]);
+  assert.equal(hasRestoreChanges(keep), true);
+
+  const replace = restorePreview(backup, localDevice, { overwriteNewer: true });
+  assert.equal(replace.deleted.keep.length, 0);
+  assert.deepEqual(replace.deleted.replace.map((x) => x.id), ["d1"]);
+  assert.equal(replace.deleted.replace[0].name, "Backup gone");
+  assert.deepEqual(replace.tracks.replace.map((x) => x.id), ["t1"]);
+  assert.equal(replace.tracks.keep.length, 0);
+  assert.deepEqual(replace.playlists.replace.map((x) => x.id).sort(), ["p1", "p2"]);
+  assert.equal(replace.playlists.keep.length, 0);
+  assert.deepEqual(replace.generated.replace.map((x) => x.id), ["g1"]);
+  assert.equal(replace.generated.keep.length, 0);
+  assert.deepEqual(replace.audio.replace.map((x) => x.key), ["t1", "sample:g1"]);
+  assert.equal(replace.audio.keep.length, 0);
+  assert.equal(replace.audio.byRole.dj.replace, 1);
+  assert.equal(replace.audio.byRole.sample.replace, 1);
+  assert.deepEqual(replace.settings.replace.map((x) => x.key).sort(), ["openprod-layout", "openprod-recipes-v1", "openprod-theme"]);
+  assert.equal(replace.settings.keep.length, 0);
+  assert.deepEqual(replace.settings.add.map((x) => x.key), ["openprod-a11y"]);
+});
+
 test("bad recently deleted data in a backup is refused", () => {
   assert.throws(() => validateBackup(manifest({ deleted: "not a list" })), /Recently deleted songs/);
   assert.throws(() => validateBackup(manifest({ deleted: [deletedSong("d1", "One", 1), deletedSong("d1", "Two", 2)] })), /duplicate deleted songs/);
   assert.throws(() => validateBackup(manifest({ deleted: [{ ...deletedSong("d1", "One", 1), json: "{bad" }] })), /cannot be read/);
   assert.throws(() => validateBackup(manifest({ deleted: [{ ...deletedSong("d1", "One", 1), versions: "not a list" }] })), /Earlier versions/);
   assert.throws(() => validateBackup(manifest({ deleted: [{ ...deletedSong("d1", "One", 1), versions: [{ ...deletedVersion(5, "Old"), json: "{bad" }] }] })), /cannot be read/);
+});
+
+test("setting save times change only when the stored value changes", () => {
+  const old = globalThis.localStorage;
+  const map = new Map();
+  const storage = {
+    get length() { return map.size; },
+    clear() { map.clear(); },
+    getItem(key) { return map.has(key) ? map.get(key) : null; },
+    key(index) { return [...map.keys()][index] ?? null; },
+    removeItem(key) { map.delete(key); },
+    setItem(key, value) { map.set(key, String(value)); },
+  };
+  Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true, writable: true });
+  try {
+    saveSetting("openprod-theme", "one", 100);
+    assert.equal(readSettingTimes()["openprod-theme"], 100);
+    saveSetting("openprod-theme", "one", 200);
+    assert.equal(readSettingTimes()["openprod-theme"], 100, "saving the same value keeps its time");
+    saveSetting("openprod-theme", "two", 300);
+    assert.equal(readSettingTimes()["openprod-theme"], 300);
+    saveSetting("openprod-layout", "x", 400);
+    removeSetting("openprod-theme");
+    assert.equal(map.get("openprod-theme"), undefined);
+    assert.equal(readSettingTimes()["openprod-theme"], undefined);
+    assert.equal(readSettingTimes()["openprod-layout"], 400);
+    storage.setItem("openprod-setting-times", "{bad");
+    assert.deepEqual(readSettingTimes(), {});
+    saveSetting("openprod-theme", "three", 500);
+    assert.deepEqual(readSettingTimes(), { "openprod-theme": 500 });
+  } finally {
+    if (old === undefined) delete globalThis.localStorage;
+    else Object.defineProperty(globalThis, "localStorage", { value: old, configurable: true, writable: true });
+  }
 });
 
 test("backup archive carries audio bytes and checks for missing files", async () => {

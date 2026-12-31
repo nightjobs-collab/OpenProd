@@ -1,6 +1,7 @@
 // Web MIDI: note input, controller mapping with MIDI learn, button lights, clock in and out, and note output.
 import { Controls } from "../core/controls.ts";
 import { MidiMap, read, type Binding } from "./midi-map.ts";
+import { saveSetting } from "./local-times.ts";
 
 const STORE = "openprod-midi-map";
 
@@ -29,7 +30,7 @@ export class Midi {
 
   constructor() {
     this.map.onSave = () => {
-      try { localStorage.setItem(STORE, JSON.stringify(this.map.bindings)); } catch { /* storage is full; the mapping lasts until the page closes */ }
+      try { saveSetting(STORE, JSON.stringify(this.map.bindings)); } catch { /* storage is full; the mapping lasts until the page closes */ }
       this.lit.clear();
       this.onChange?.();
     };

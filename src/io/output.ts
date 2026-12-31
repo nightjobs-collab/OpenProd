@@ -7,6 +7,7 @@
 //   left, right       one ear each, for a splitter cable on a stereo output
 //   off               nowhere
 import { ERROR_GUIDES, UserError, type ErrorGuidance } from "./error-guidance.ts";
+import { saveSetting } from "./local-times.ts";
 
 export type Target = string;
 export type Device = { id: string; name: string };
@@ -77,7 +78,7 @@ export class Outputs {
   async setMain(id: string) {
     await this.open(id);
     this.main = id;
-    try { localStorage.setItem(STORE, id); } catch { /* lasts until the page closes */ }
+    try { saveSetting(STORE, id); } catch { /* lasts until the page closes */ }
     this.changed();
   }
 

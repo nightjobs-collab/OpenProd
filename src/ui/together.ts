@@ -9,6 +9,7 @@ import { codeIn, invite, join, type Line } from "../io/peer.ts";
 import { parseProject } from "../io/songs.ts";
 import { library } from "../dj/library.ts";
 import type { Project } from "../core/project.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 // Several people in one song, each on their own computer, joined directly to the one who invites.
 type Person = { id: string; name: string; hue: number; track: string; view: string; role: Role; ready: boolean; code?: string };
@@ -324,8 +325,8 @@ let paint: (() => void) | null = null, count = 0;
 export function openTogether(code = "") {
   dialog?.close();
   const d = dialog = h("dialog", { class: "song-dialog together", "aria-label": "Work together" }), body = h("div", { class: "stack" }), say = h("p", { role: "alert" });
-  const far = h("input", { type: "checkbox", checked: localStorage.getItem(FAR) !== "0", onchange: () => localStorage.setItem(FAR, far.checked ? "1" : "0") });
-  const name = h("input", { value: localStorage.getItem(NAME) ?? "", maxLength: 40, placeholder: "Your name", "aria-label": "Your name", onchange: () => localStorage.setItem(NAME, name.value.trim()) });
+  const far = h("input", { type: "checkbox", checked: localStorage.getItem(FAR) !== "0", onchange: () => saveSetting(FAR, far.checked ? "1" : "0") });
+  const name = h("input", { value: localStorage.getItem(NAME) ?? "", maxLength: 40, placeholder: "Your name", "aria-label": "Your name", onchange: () => saveSetting(NAME, name.value.trim()) });
   const box = (label: string, value: string) => h("div", { class: "song-line" }, h("input", { value, readOnly: true, "aria-label": label, onfocus: (e: Event) => (e.target as HTMLInputElement).select() }),
     button("Copy", async (e) => { try { await navigator.clipboard.writeText(value); (e.target as HTMLElement).textContent = "Copied"; } catch { say.textContent = "Could not copy the link. The browser blocked clipboard access. Select the text and copy it by hand."; } }, { class: "primary" }));
   const back = () => button("Back", () => { stopWaiting(); home(); }, { class: "ghost" });
@@ -395,7 +396,7 @@ export function openTogether(code = "") {
   };
 
   async function ask() {
-    localStorage.setItem(NAME, name.value.trim());
+    saveSetting(NAME, name.value.trim());
     say.textContent = "";
     body.replaceChildren(h("p", { class: "muted" }, "Making an invite..."));
     try {
@@ -429,7 +430,7 @@ export function openTogether(code = "") {
     say.textContent = "";
     const field = h("textarea", { rows: 3, placeholder: "Paste the invite link here", "aria-label": "The invite", value: first });
     body.replaceChildren(name, settings(), field, h("div", { class: "row gap" }, button("Make my reply", async () => {
-      localStorage.setItem(NAME, name.value.trim());
+      saveSetting(NAME, name.value.trim());
       const c = codeIn(field.value, "invite");
       if (!c) { say.textContent = "That invite is not complete. Paste the whole link."; return; }
       if (sharing()) leave();

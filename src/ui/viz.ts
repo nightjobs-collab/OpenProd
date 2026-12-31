@@ -1,6 +1,7 @@
 import { app } from "./app.ts";
 import { button, fit, h, icon, live, select } from "./dom.ts";
 import { tc } from "./theme.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 // Note visuals: every note that sounds (clips, live code, keyboard, MIDI) lands here with its audio time.
 // Track headers, mixer strips and playing clips flash on the beat, the keyboard lights the keys,
@@ -18,7 +19,7 @@ export type VizSettings = {
 
 const KEY = "openprod-viz";
 export const viz: VizSettings = Object.assign({ mode: "river", color: "track", glow: 0.6, speed: 1, flash: true, keysRiver: true }, (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { return {}; } })());
-export const saveViz = () => localStorage.setItem(KEY, JSON.stringify(viz));
+export const saveViz = () => saveSetting(KEY, JSON.stringify(viz));
 
 const notes: VizNote[] = [];
 const sounding = new Map<number, number>(); // pitch -> count, for lighting keys during playback

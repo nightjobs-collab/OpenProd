@@ -24,13 +24,14 @@ export type DjTrack = {
   keyName: string; // for example "Am"
   cues: Cue[];
   added: number;
+  updated?: number; // save time for cues, analysis and other changes
   lufs?: number; // integrated loudness
   peak?: number; // true peak, dBTP
   format?: string; // file extension, lower case
   size?: number; // bytes
 };
 
-export type Playlist = { id: string; name: string; tracks: string[] };
+export type Playlist = { id: string; name: string; tracks: string[]; updated?: number };
 
 const esc = (s: string) => s.replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]!);
 const CUE_COLORS = [[230, 40, 40], [255, 140, 0], [240, 220, 0], [40, 200, 80], [0, 170, 230], [60, 80, 255], [180, 60, 230], [230, 60, 160]];
@@ -204,9 +205,9 @@ const tx = async <T>(store: string, mode: IDBTransactionMode, f: (s: IDBObjectSt
 };
 export const library = {
   all: () => tx<DjTrack[]>("tracks", "readonly", (s) => s.getAll() as IDBRequest<DjTrack[]>),
-  put: (t: DjTrack) => tx("tracks", "readwrite", (s) => s.put(t)),
+  put: (t: DjTrack) => { t.updated = Date.now(); return tx("tracks", "readwrite", (s) => s.put(t)); },
   remove: async (id: string) => { await tx("tracks", "readwrite", (s) => s.delete(id)); await tx("audio", "readwrite", (s) => s.delete(id)); await tx("audio","readwrite",s=>s.delete("wave:"+id)); },
-  generated: () => tx<{id:string;name:string}[]>("audio","readonly", s =>
+  generated: () => tx<{id:string;name:string;updated?:number}[]>("audio","readonly", s =>
     s.getAll(IDBKeyRange.bound("generated:", "generated:\uffff"))),
   async saveGenerated(id:string, name:string, audio:Blob) {
     const d = await db();
@@ -217,7 +218,7 @@ export const library = {
         tr.onabort = () => reject(tr.error);
         const store = tr.objectStore("audio");
         store.add(audio,"sample:"+id);
-        store.add({id,name},"generated:"+id);
+        store.add({id,name,updated:Date.now()},"generated:"+id);
       });
     } finally { d.close(); }
   },
@@ -236,7 +237,7 @@ export const library = {
   putAudio: (id: string, data: Blob) => tx("audio", "readwrite", (s) => s.put(data, id)),
   audio: (id: string) => tx<Blob | undefined>("audio", "readonly", (s) => s.get(id) as IDBRequest<Blob | undefined>),
   playlists: () => tx<Playlist[]>("playlists", "readonly", (s) => s.getAll() as IDBRequest<Playlist[]>),
-  putPlaylist: (p: Playlist) => tx("playlists", "readwrite", (s) => s.put(p)),
+  putPlaylist: (p: Playlist) => { p.updated = Date.now(); return tx("playlists", "readwrite", (s) => s.put(p)); },
   removePlaylist: (id: string) => tx("playlists", "readwrite", (s) => s.delete(id)),
 };
 

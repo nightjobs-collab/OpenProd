@@ -8,6 +8,7 @@ import { toggleBrowser } from "./browser.ts";
 import { keys } from "./keyboard.ts";
 import { PRESETS, applyTheme, sanitize, theme } from "./theme.ts";
 import { VIEW_INFO } from "./views.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 export type Tab = "workspace" | "bar" | "keys" | "look";
 let tab: Tab = "workspace";
@@ -18,7 +19,7 @@ export function useWorkspace(name: string) {
   if (w) {
     setLayout(w);
     app.view = w.start;
-    if (keys.open !== w.keys) { keys.open = w.keys; localStorage.setItem("openprod-keys", w.keys ? "1" : "0"); }
+    if (keys.open !== w.keys) { keys.open = w.keys; saveSetting("openprod-keys", w.keys ? "1" : "0"); }
     toggleBrowser(w.browser && innerWidth > 900);
     return;
   }

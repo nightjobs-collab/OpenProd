@@ -4,6 +4,7 @@ import { button, fit, h, icon, live, select } from "./dom.ts";
 import { newClip, type Clip, type Note, type Placement, type Track } from "../core/project.ts";
 import { carve } from "./lanes.ts";
 import { drawRiver, endUserNote, isSounding, onVizNote, pushNote, viz } from "./viz.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 // One place for every way of playing notes: the on-screen keyboard, the computer keyboard and MIDI input.
 // Notes are held until released, the sustain pedal holds them longer, and record writes them into a clip.
@@ -30,7 +31,7 @@ export const isDown = (pitch: number) => held.has(pitch) || sustained.has(pitch)
 
 export function toggleKeys() {
   keys.open = !keys.open;
-  localStorage.setItem("openprod-keys", keys.open ? "1" : "0");
+  saveSetting("openprod-keys", keys.open ? "1" : "0");
   app.render();
 }
 

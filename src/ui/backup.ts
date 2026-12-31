@@ -115,11 +115,19 @@ function audioSize(items: BackupAudio[]) {
   return items.reduce((sum, item) => sum + item.size, 0);
 }
 
+function newerCount(preview: RestorePreview) {
+  return preview.songs.newer.length + preview.deleted.newer.length + preview.tracks.newer.length +
+    preview.playlists.newer.length + preview.generated.newer.length + preview.audio.newer.length +
+    preview.settings.newer.length;
+}
+
 function previewContent(preview: RestorePreview, manifest: BackupManifest) {
   const box = h("div");
   const add = (...groups: Array<HTMLElement | null>) => { for (const group of groups) if (group) box.append(group); };
   if (!hasRestoreChanges(preview)) {
-    box.append(h("p", null, "Nothing will change. The backup matches this device."));
+    box.append(h("p", null, newerCount(preview)
+      ? "Nothing will change. Newer copies on this device stay."
+      : "Nothing will change. The backup matches this device."));
   }
   const songLines: Array<Node | null> = [];
   if (preview.songs.add.length) songLines.push(h("p", null, h("b", null, `Add ${count(preview.songs.add.length, "song")}: `), joined(preview.songs.add.map((s) => s.name)) + "."));
@@ -136,19 +144,40 @@ function previewContent(preview: RestorePreview, manifest: BackupManifest) {
 
   const deletedLines: Array<Node | null> = [];
   if (preview.deleted.add.length) deletedLines.push(h("p", null, h("b", null, `Add ${count(preview.deleted.add.length, "recently deleted song")}: `), joined(preview.deleted.add.map((s) => s.name)) + "."));
-  if (preview.deleted.replace.length) deletedLines.push(h("p", null, h("b", null, `Replace ${count(preview.deleted.replace.length, "recently deleted song")}: `), joined(preview.deleted.replace.map((s) => s.name)) + "."));
+  if (preview.deleted.replace.length) {
+    const newerIds = new Set(preview.deleted.newer.map((s) => s.id));
+    const note = preview.deleted.replace.some((s) => newerIds.has(s.id)) ? " Includes copies that are newer on this device." : "";
+    deletedLines.push(h("p", null, h("b", null, `Replace ${count(preview.deleted.replace.length, "recently deleted song")}: `), joined(preview.deleted.replace.map((s) => s.name)) + ".", note));
+  }
+  if (preview.deleted.keep.length) deletedLines.push(h("p", null, h("b", null, `Keep ${count(preview.deleted.keep.length, "newer recently deleted song")} on this device: `), joined(preview.deleted.keep.map((s) => s.name)) + ". These copies are not changed."));
   if (preview.deleted.same > 0) deletedLines.push(h("p", { class: "muted xs" }, alreadyMatch(preview.deleted.same, "recently deleted song")));
   add(section("Recently deleted", ...deletedLines));
 
   const djLines: Array<Node | null> = [];
   if (preview.tracks.add.length) djLines.push(h("p", null, h("b", null, `Add ${count(preview.tracks.add.length, "DJ track")}: `), joined(preview.tracks.add.map(trackName)) + "."));
-  if (preview.tracks.replace.length) djLines.push(h("p", null, h("b", null, `Replace ${count(preview.tracks.replace.length, "DJ track")}: `), joined(preview.tracks.replace.map(trackName)) + "."));
+  if (preview.tracks.replace.length) {
+    const newerIds = new Set(preview.tracks.newer.map((t) => t.id));
+    const note = preview.tracks.replace.some((t) => newerIds.has(t.id)) ? " Includes copies that are newer on this device." : "";
+    djLines.push(h("p", null, h("b", null, `Replace ${count(preview.tracks.replace.length, "DJ track")}: `), joined(preview.tracks.replace.map(trackName)) + ".", note));
+  }
+  if (preview.tracks.keep.length) djLines.push(h("p", null, h("b", null, `Keep ${count(preview.tracks.keep.length, "newer DJ track")} on this device: `), joined(preview.tracks.keep.map(trackName)) + ". These copies are not changed."));
   if (preview.tracks.same > 0) djLines.push(h("p", { class: "muted xs" }, alreadyMatch(preview.tracks.same, "DJ track")));
   if (preview.playlists.add.length) djLines.push(h("p", null, h("b", null, `Add ${count(preview.playlists.add.length, "playlist")}: `), joined(preview.playlists.add.map((p) => p.name)) + "."));
-  if (preview.playlists.replace.length) djLines.push(h("p", null, h("b", null, `Replace ${count(preview.playlists.replace.length, "playlist")}: `), joined(preview.playlists.replace.map((p) => p.name)) + "."));
+  if (preview.playlists.replace.length) {
+    const newerIds = new Set(preview.playlists.newer.map((p) => p.id));
+    const note = preview.playlists.replace.some((p) => newerIds.has(p.id)) ? " Includes copies that are newer on this device." : "";
+    djLines.push(h("p", null, h("b", null, `Replace ${count(preview.playlists.replace.length, "playlist")}: `), joined(preview.playlists.replace.map((p) => p.name)) + ".", note));
+  }
+  if (preview.playlists.keep.length) djLines.push(h("p", null, h("b", null, `Keep ${count(preview.playlists.keep.length, "newer playlist")} on this device: `), joined(preview.playlists.keep.map((p) => p.name)) + ". These copies are not changed."));
   if (preview.playlists.same > 0) djLines.push(h("p", { class: "muted xs" }, alreadyMatch(preview.playlists.same, "playlist")));
   if (preview.generated.add.length) djLines.push(h("p", null, h("b", null, `Add ${count(preview.generated.add.length, "generated sample")}: `), joined(preview.generated.add.map((g) => g.name)) + "."));
-  if (preview.generated.replace.length) djLines.push(h("p", null, h("b", null, `Replace ${count(preview.generated.replace.length, "generated sample")}: `), joined(preview.generated.replace.map((g) => g.name)) + "."));
+  if (preview.generated.replace.length) {
+    const newerIds = new Set(preview.generated.newer.map((g) => g.id));
+    const note = preview.generated.replace.some((g) => newerIds.has(g.id)) ? " Includes copies that are newer on this device." : "";
+    djLines.push(h("p", null, h("b", null, `Replace ${count(preview.generated.replace.length, "generated sample")}: `), joined(preview.generated.replace.map((g) => g.name)) + ".", note));
+  }
+  if (preview.generated.keep.length) djLines.push(h("p", null, h("b", null, `Keep ${count(preview.generated.keep.length, "newer generated sample")} on this device: `), joined(preview.generated.keep.map((g) => g.name)) + ". These copies are not changed."));
+  if (preview.generated.same > 0) djLines.push(h("p", { class: "muted xs" }, alreadyMatch(preview.generated.same, "generated sample")));
   add(section("DJ library and samples", ...djLines));
 
   const audioLines: Array<Node | null> = [];
@@ -173,12 +202,18 @@ function previewContent(preview: RestorePreview, manifest: BackupManifest) {
       roles.push(`${label}: ${bits.join(", ")}`);
     }
     if (roles.length) audioLines.push(h("p", null, roles.join(". ") + "."));
+    if (preview.audio.keep.length) audioLines.push(h("p", null, h("b", null, `Keep ${count(preview.audio.keep.length, "newer audio file")} on this device. `), "These files are not changed."));
   }
   add(section("Audio", ...audioLines));
 
   const settingLines: Array<Node | null> = [];
   if (preview.settings.add.length) settingLines.push(h("p", null, h("b", null, "Add settings: "), joined(preview.settings.add.map((s) => s.label)) + "."));
-  if (preview.settings.replace.length) settingLines.push(h("p", null, h("b", null, "Replace settings: "), joined(preview.settings.replace.map((s) => s.label)) + "."));
+  if (preview.settings.replace.length) {
+    const newerKeys = new Set(preview.settings.newer.map((s) => s.key));
+    const note = preview.settings.replace.some((s) => newerKeys.has(s.key)) ? " Includes settings that are newer on this device." : "";
+    settingLines.push(h("p", null, h("b", null, "Replace settings: "), joined(preview.settings.replace.map((s) => s.label)) + ".", note));
+  }
+  if (preview.settings.keep.length) settingLines.push(h("p", null, h("b", null, `Keep ${count(preview.settings.keep.length, "newer setting")} on this device: `), joined(preview.settings.keep.map((s) => s.label)) + ". These settings are not changed."));
   if (preview.settings.same > 0) settingLines.push(h("p", { class: "muted xs" }, alreadyMatch(preview.settings.same, "setting")));
   add(section("Settings", ...settingLines));
   return box;
@@ -233,14 +268,15 @@ export async function openRestoreBackup() {
   const draw = () => {
     const preview = restorePreview(manifest, existing, { overwriteNewer });
     choiceHost.replaceChildren();
-    if (preview.songs.newer.length) {
+    const newer = newerCount(preview);
+    if (newer) {
       const box = h("input", {
         type: "checkbox",
         checked: overwriteNewer,
         onchange: (e: Event) => { overwriteNewer = (e.target as HTMLInputElement).checked; draw(); },
       }) as HTMLInputElement;
       choiceHost.append(h("label", { class: "backup-check warn" }, box,
-        h("span", null, `Replace ${count(preview.songs.newer.length, "newer song")} on this device with the backup copies`,
+        h("span", null, `Replace ${count(newer, "newer item")} on this device with the backup copies`,
           h("span", { class: "muted xs" }, " Leave this off to keep the newer copies on this device."))));
     }
     previewBox.replaceChildren(previewContent(preview, manifest));

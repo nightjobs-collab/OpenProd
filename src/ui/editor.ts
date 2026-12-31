@@ -9,11 +9,12 @@ import { editArea, focusArea } from "./actions.ts";
 import { popMenu } from "./menu.ts";
 import { barAt, barLen } from "../core/time.ts";
 import { safeHue } from "./theme.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 const KEYS = 52, VEL_H = 60, TOP = 18;
 // How the note editor is set up. Kept between clips and visits.
 const ed = Object.assign({ grid: 0.25, row: 15, px: 0, tool: "draw" as "draw" | "select", snapKey: false, chord: "", strength: 1 }, (() => { try { return JSON.parse(localStorage.getItem("openprod-roll") ?? "{}"); } catch { return {}; } })());
-const keep = () => localStorage.setItem("openprod-roll", JSON.stringify(ed));
+const keep = () => saveSetting("openprod-roll", JSON.stringify(ed));
 export const ROOTS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 const chosen = new Set<Note>();

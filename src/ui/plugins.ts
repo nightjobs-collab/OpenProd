@@ -5,6 +5,7 @@ import { ERROR_GUIDES, errorText } from "../io/error-guidance.ts";
 import { recordError } from "../io/error-log.ts";
 import { button, guideLink, h, icon, setErrorText, toast, toastError } from "./dom.ts";
 import { distrustPlugin, isPluginTrusted, pluginSource, syncPluginTrust, trustPlugin, trustedPlugins } from "../io/plugin-trust.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 // Plugins are programs from other websites, and a program that runs here can read and change everything OpenProd
 // keeps in this browser. So each exact plugin address is asked about once, and a song can never load one on its own.
@@ -131,7 +132,7 @@ export function pluginDialog() {
         }, { class: "sm primary" }));
       return;
     }
-    localStorage.setItem(LIST, JSON.stringify([k, ...read<Known>(LIST).filter((x) => x.url !== k.url)].slice(0, 60)));
+    saveSetting(LIST, JSON.stringify([k, ...read<Known>(LIST).filter((x) => x.url !== k.url)].slice(0, 60)));
     d.close();
     insertPlugin({ url: k.url, name: k.name, instrument: k.instrument });
   };

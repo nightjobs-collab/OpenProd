@@ -13,6 +13,7 @@ import { ClipCache } from "../core/clip-cache.ts";
 import { barStart, timeMap } from "../core/time.ts";
 import { PluginHost } from "../core/plugins.ts";
 import { attachPlugins, keepPlugins, prunePlugins } from "./plugins.ts";
+import { saveSetting } from "../io/local-times.ts";
 import { apply, type Op } from "../core/together.ts";
 import { checkHistory, historyHealth, keepVersion } from "../io/history.ts";
 import { freeSpace, markSessionClean } from "../io/save-health.ts";
@@ -87,7 +88,7 @@ class App {
   }
 
   rememberView() {
-    if (this.songId) try { localStorage.setItem("openprod-view-" + this.songId, this.view); } catch { /* optional preference */ }
+    if (this.songId) try { saveSetting("openprod-view-" + this.songId, this.view); } catch { /* optional preference */ }
   }
   recallView() {
     if (this.project.generator) {

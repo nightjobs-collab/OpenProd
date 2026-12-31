@@ -1,4 +1,5 @@
 import type { IconName } from "./dom.ts";
+import { removeSetting, saveSetting } from "../io/local-times.ts";
 
 // Everything the studio can do from a key, a toolbar button or the command search, in one list.
 export type Action = {
@@ -25,9 +26,9 @@ export function setKey(id: string, keys: string | null) {
     for (const a of actions.values()) if (a.id !== id && keys && keyOf(a.id) === keys) custom[a.id] = ""; // one action per key
     custom[id] = keys;
   }
-  localStorage.setItem(KEY, JSON.stringify(custom));
+  saveSetting(KEY, JSON.stringify(custom));
 }
-export function resetKeys() { custom = {}; localStorage.removeItem(KEY); }
+export function resetKeys() { custom = {}; removeSetting(KEY); }
 
 // "mod+shift+z": mod is Cmd on a Mac and Ctrl elsewhere.
 export function comboOf(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): string {

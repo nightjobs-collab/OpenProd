@@ -28,7 +28,7 @@ OpenProd is a free, open source music studio in your browser. Start with a beat 
 
 [Phone beat grid](docs/media/phone.png) · [Guided build](docs/media/guide.png) · [Song library](docs/media/songs.png) · [Saving and backups](docs/interface.md#saving)
 
-**Start the studio** opens the full workspace. The next visit offers your saved work. Use **Songs** to open, rename, duplicate or export a project with its local samples. To move one song to another browser, export a file and import it there. To move all songs, earlier versions, Recently deleted songs, the DJ library and settings, use **Back up this device** and **Restore from backup**. A failed restore puts the device back as it was. After a restore, **Undo restore** in the folder menu or **Songs** goes back to the restore point.
+**Start the studio** opens the full workspace. The next visit offers your saved work. Use **Songs** to open, rename, duplicate or export a project with its local samples. To move one song to another browser, export a file and import it there. To move all songs, earlier versions, Recently deleted songs, the DJ library and settings, use **Back up this device** and **Restore from backup**. Restore keeps newer local copies in every section unless you tick the replace choice. A failed restore puts the device back as it was. After a restore, **Undo restore** in the folder menu or **Songs** goes back to the restore point.
 
 ## Make a loop and keep it
 

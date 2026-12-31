@@ -190,6 +190,8 @@ Ranked by value. Items marked Done are in the app. The rest are still ideas.
 
 **Done when.** No section is replaced by older data without a clear choice.
 
+**Status.** Done. Backups now record save times for settings and updated times for DJ tracks, playlists and generated samples. Restore keeps newer local copies in every section unless the user ticks the choice to replace newer items. Tests cover each section, timestamp validation and the browser flow.
+
 ### 5.3 Add progress, cancel and size checks to device backup and restore
 
 **Current gap.** The app reads all audio into memory, builds the whole zip in memory, then unpacks it at once. A large library can freeze or crash the tab. There is no free space check before restore.

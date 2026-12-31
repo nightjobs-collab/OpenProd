@@ -7,6 +7,7 @@ import { deviceView } from "./devices.ts";
 import { ERROR_GUIDES, errorText } from "../io/error-guidance.ts";
 import { button, h, live as moving, select, setErrorText } from "./dom.ts";
 import { addTrack } from "./session.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 type Patch = { id: string; name: string; instrument: Instrument; fx: Fx[] };
 const storage = "openprod-patches-v1";
@@ -168,7 +169,7 @@ export function soundDesign() {
     if (!name.value.trim()) { msg.textContent = "Name the patch first."; name.focus(); return; }
     try {
       const p: Patch = { id: uid("patch"), name: name.value.trim(), instrument: t.instrument, fx: t.fx };
-      localStorage.setItem(storage, JSON.stringify([p, ...patches()]));
+      saveSetting(storage, JSON.stringify([p, ...patches()]));
       refresh();
       saved.value = p.id;
       msg.textContent = "Saved locally";

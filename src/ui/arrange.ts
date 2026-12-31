@@ -15,6 +15,7 @@ import { ask, popMenu } from "./menu.ts";
 import { editArea, keyOf, showKey } from "./actions.ts";
 import { layout } from "./layout.ts";
 import { importAudio, rec } from "./recording.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 let fitted = -1; // the opened song that was last zoomed to fit
 export const view = { zoom: 24, snap: Number(localStorage.getItem("openprod-snap") ?? 1), follow: true }; // px per beat, beats
@@ -103,7 +104,7 @@ export function arrangeView(): HTMLElement {
 
   const tools = h("div", { class: "toolbar arr-tools" },
     eng.mode === "session" ? h("div", { class: "note-chip" }, "The clip grid is playing.", button("Play the timeline", () => { app.stop(); eng.mode = "arrange"; app.play(eng.loop?.[0] ?? 0); }, { class: "xs primary" })) : null,
-    h("label", { class: "tool-lab", title: "Blocks and points line up to this. Hold Shift to move freely" }, icon("magnet"), "Snap ", select(String(view.snap), SNAPS, (v) => { view.snap = Number(v); localStorage.setItem("openprod-snap", v); app.render(); }, "xs")),
+    h("label", { class: "tool-lab", title: "Blocks and points line up to this. Hold Shift to move freely" }, icon("magnet"), "Snap ", select(String(view.snap), SNAPS, (v) => { view.snap = Number(v); saveSetting("openprod-snap", v); app.render(); }, "xs")),
     button(h("span", null, icon("cut"), "Split"), splitPicked, { class: "sm ghost", title: `Split at the playhead (${showKey(keyOf("split"))})` }),
     button(h("span", null, icon("copy"), "Duplicate"), duplicatePicked, { class: "sm ghost", title: `Repeat the selected blocks after themselves (${showKey(keyOf("duplicate"))})` }),
     button(h("span", null, icon("flag"), "Marker"), () => addMarker(floorBar(p, Math.max(0, eng.beat))), { class: "sm ghost", title: "Name this point in the song" }),

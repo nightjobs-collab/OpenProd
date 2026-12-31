@@ -1,4 +1,5 @@
 import type { View } from "./app.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 // The workspace: which views and buttons show, in what order, and where the panels sit.
 export type Layout = {
@@ -46,13 +47,13 @@ export function cleanLayout(v: Partial<Layout> | null | undefined): Layout {
 
 const read = <T>(k: string, d: T): T => { try { return JSON.parse(localStorage.getItem(k) ?? "null") ?? d; } catch { return d; } };
 export const layout: Layout = typeof localStorage === "undefined" ? { ...base } : cleanLayout(read(KEY, null));
-export const saveLayout = () => localStorage.setItem(KEY, JSON.stringify(layout));
+export const saveLayout = () => saveSetting(KEY, JSON.stringify(layout));
 export function setLayout(l: Partial<Layout>) { Object.assign(layout, cleanLayout({ ...layout, ...l })); saveLayout(); }
 
 export const savedWorkspaces = (): Layout[] => read<Partial<Layout>[]>(SAVED, []).map(cleanLayout);
 export function keepWorkspace(name: string) {
   layout.name = name;
   saveLayout();
-  localStorage.setItem(SAVED, JSON.stringify([structuredClone(layout), ...savedWorkspaces().filter((w) => w.name !== name)].slice(0, 20)));
+  saveSetting(SAVED, JSON.stringify([structuredClone(layout), ...savedWorkspaces().filter((w) => w.name !== name)].slice(0, 20)));
 }
-export function dropWorkspace(name: string) { localStorage.setItem(SAVED, JSON.stringify(savedWorkspaces().filter((w) => w.name !== name))); }
+export function dropWorkspace(name: string) { saveSetting(SAVED, JSON.stringify(savedWorkspaces().filter((w) => w.name !== name))); }

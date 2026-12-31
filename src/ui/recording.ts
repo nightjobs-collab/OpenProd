@@ -11,10 +11,11 @@ import { addTrack } from "./session.ts";
 import { carve } from "./lanes.ts";
 import { loadTake, stash } from "../core/clip-audio.ts";
 import { barAt, floorBar, timeMap } from "../core/time.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 const KEY = "openprod-recording";
 export const recPrefs: { count: number; offset: number; measured: number | null } = Object.assign({ count: 1, offset: 0, measured: null }, (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { return {}; } })());
-export const saveRecPrefs = () => localStorage.setItem(KEY, JSON.stringify(recPrefs));
+export const saveRecPrefs = () => saveSetting(KEY, JSON.stringify(recPrefs));
 
 let input: AudioIn | null = null;
 export const audioIn = () => (input ??= new AudioIn(app.ctx));

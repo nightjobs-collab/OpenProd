@@ -128,6 +128,7 @@ OPENPROD_CHROME="/path/to/chrome" npx openprod render night-drive
 
 - Choose a backup file exported from OpenProd with the `.openprod-backup` extension. Other zip files and damaged files are refused.
 - A backup made by a different OpenProd version cannot be restored. Use a backup from the same version.
+- If restore keeps a newer local copy, the backup is older than that copy. Tick the replace choice only if you want the backup copy to win.
 - If restore says an audio file is missing, make a new backup with audio included, then try again.
 - If storage is full, free some space or allow site storage, then restore the backup again.
 - Each restore saves a local restore point first. If a restore fails, OpenProd puts the device back as it was. If there is no room for the restore point, the restore does not start. Free some space and try again.

@@ -13,6 +13,7 @@ import { anyDeckPlaying, djView } from "./dj.ts";
 import { button, h, icon, select } from "./dom.ts";
 import { ROOTS, clipEditor } from "./editor.ts";
 import { fileMenu, settingsPanel } from "./files.ts";
+import { saveSetting } from "../io/local-times.ts";
 import { guideCard } from "./guide.ts";
 import { keyboardDock, keys as kbd } from "./keyboard.ts";
 import { layout, setLayout } from "./layout.ts";
@@ -192,7 +193,7 @@ function center(): HTMLElement {
       box.style.setProperty(right ? "--detail-w" : "--detail-h", `${size[layout.dock]}px`);
     };
     handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", () => { handle.removeEventListener("pointermove", move); localStorage.setItem(right ? "openprod-detail-w" : "openprod-detail-h", String(size[layout.dock])); }, { once: true });
+    handle.addEventListener("pointerup", () => { handle.removeEventListener("pointermove", move); saveSetting(right ? "openprod-detail-w" : "openprod-detail-h", String(size[layout.dock])); }, { once: true });
   });
   return h("main", { class: `split dock-${layout.dock}`, style: `--detail-h:${size.bottom}px;--detail-w:${size.right}px` }, main, handle, h("section", { class: "detail" }, tabs, app.detail === "clip" ? clipEditor() : deviceView()));
 }

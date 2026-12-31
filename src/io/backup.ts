@@ -13,7 +13,7 @@ export type BackupSong = { id: string; name: string; updated: number; manual: bo
 export type BackupVersion = { song: string; at: number; name: string; manual: boolean; json: string };
 export type BackupDeletedVersion = DeletedVersion;
 export type BackupDeletedSong = DeletedSong;
-export type BackupGenerated = { id: string; name: string };
+export type BackupGenerated = { id: string; name: string; updated?: number };
 export type BackupAudio = { key: string; type: string; size: number; file: string };
 
 export type BackupManifest = {
@@ -31,6 +31,7 @@ export type BackupManifest = {
   generated: BackupGenerated[];
   audio: BackupAudio[];
   settings: Record<string, string>;
+  settingTimes?: Record<string, number>;
 };
 
 export type BackupFile = { manifest: BackupManifest; files: Map<string, Uint8Array> };
@@ -222,6 +223,9 @@ export function validateBackup(raw: unknown): BackupManifest {
     for (const field of ["duration", "bpm", "firstBeat", "added"]) {
       if (typeof item[field] !== "number" || !Number.isFinite(item[field] as number)) fail("A DJ track in this backup cannot be read.");
     }
+    if (item.updated !== undefined && (typeof item.updated !== "number" || !Number.isFinite(item.updated) || item.updated < 0)) {
+      fail("A DJ track in this backup cannot be read.");
+    }
     if (!Array.isArray(item.cues) || item.cues.some((cue) => !isRecord(cue) ||
         typeof cue.n !== "number" || !Number.isInteger(cue.n) ||
         typeof cue.sec !== "number" || !Number.isFinite(cue.sec) || cue.sec < 0)) {
@@ -238,7 +242,12 @@ export function validateBackup(raw: unknown): BackupManifest {
     playlistIds.add(id);
     if (typeof item.name !== "string" || !Array.isArray(item.tracks) ||
         item.tracks.some((id) => typeof id !== "string")) fail("A playlist in this backup cannot be read.");
-    return { id, name: item.name, tracks: [...item.tracks] as string[] };
+    if (item.updated !== undefined && (typeof item.updated !== "number" || !Number.isFinite(item.updated) || item.updated < 0)) {
+      fail("A playlist in this backup cannot be read.");
+    }
+    const playlist: Playlist = { id, name: item.name, tracks: [...item.tracks] as string[] };
+    if (typeof item.updated === "number") playlist.updated = item.updated;
+    return playlist;
   });
 
   const generatedIds = new Set<string>();
@@ -248,7 +257,12 @@ export function validateBackup(raw: unknown): BackupManifest {
     if (generatedIds.has(id)) fail("This backup has duplicate generated samples.");
     generatedIds.add(id);
     if (typeof item.name !== "string") fail("Generated sample data in this backup cannot be read.");
-    return { id, name: item.name };
+    if (item.updated !== undefined && (typeof item.updated !== "number" || !Number.isFinite(item.updated) || item.updated < 0)) {
+      fail("Generated sample data in this backup cannot be read.");
+    }
+    const sample: BackupGenerated = { id, name: item.name };
+    if (typeof item.updated === "number") sample.updated = item.updated;
+    return sample;
   });
 
   if (!includesAudio && raw.audio.length) fail("This backup says it has no audio, but it lists audio files.");
@@ -281,6 +295,16 @@ export function validateBackup(raw: unknown): BackupManifest {
     settings[key] = value;
   }
 
+  const settingTimes: Record<string, number> = {};
+  if (raw.settingTimes !== undefined) {
+    if (!isRecord(raw.settingTimes)) fail("Setting times in this backup cannot be read.");
+    for (const [key, time] of Object.entries(raw.settingTimes)) {
+      if (!Object.prototype.hasOwnProperty.call(settings, key)) continue;
+      if (typeof time !== "number" || !Number.isFinite(time) || time < 0) fail("A setting time in this backup cannot be read.");
+      if (time > 0) settingTimes[key] = time;
+    }
+  }
+
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
@@ -296,6 +320,7 @@ export function validateBackup(raw: unknown): BackupManifest {
     generated,
     audio,
     settings,
+    ...(Object.keys(settingTimes).length ? { settingTimes } : {}),
   };
 }
 
@@ -345,6 +370,7 @@ export type ExistingDevice = {
   generated: BackupGenerated[];
   audioKeys: string[];
   settings: Record<string, string>;
+  settingTimes?: Record<string, number>;
 };
 
 export type RestoreChoice = { overwriteNewer: boolean };
@@ -355,18 +381,17 @@ export type AudioRoleSummary = { add: number; replace: number; bytes: number };
 export type RestorePreview = {
   songs: { add: SongChange[]; replace: SongChange[]; keep: SongChange[]; newer: SongChange[]; same: number };
   versionsToAdd: BackupVersion[];
-  deleted: { add: BackupDeletedSong[]; replace: BackupDeletedSong[]; same: number };
-  tracks: { add: DjTrack[]; replace: DjTrack[]; same: number };
-  playlists: { add: Playlist[]; replace: Playlist[]; same: number };
-  generated: { add: BackupGenerated[]; replace: BackupGenerated[]; same: number };
-  audio: { included: boolean; add: BackupAudio[]; replace: BackupAudio[]; byRole: { dj: AudioRoleSummary; sample: AudioRoleSummary; other: AudioRoleSummary } };
-  settings: { add: LabeledSetting[]; replace: LabeledSetting[]; same: number };
+  deleted: { add: BackupDeletedSong[]; replace: BackupDeletedSong[]; keep: BackupDeletedSong[]; newer: BackupDeletedSong[]; same: number };
+  tracks: { add: DjTrack[]; replace: DjTrack[]; keep: DjTrack[]; newer: DjTrack[]; same: number };
+  playlists: { add: Playlist[]; replace: Playlist[]; keep: Playlist[]; newer: Playlist[]; same: number };
+  generated: { add: BackupGenerated[]; replace: BackupGenerated[]; keep: BackupGenerated[]; newer: BackupGenerated[]; same: number };
+  audio: { included: boolean; add: BackupAudio[]; replace: BackupAudio[]; keep: BackupAudio[]; newer: BackupAudio[]; byRole: { dj: AudioRoleSummary; sample: AudioRoleSummary; other: AudioRoleSummary } };
+  settings: { add: LabeledSetting[]; replace: LabeledSetting[]; keep: LabeledSetting[]; newer: LabeledSetting[]; same: number };
   nextActive: string;
   opensSong: string;
   activeChanged: boolean;
 };
 
-const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const sameDeleted = (a: BackupDeletedSong, b: BackupDeletedSong) =>
   a.id === b.id && a.name === b.name && a.updated === b.updated && a.manual === b.manual &&
   a.json === b.json && a.deletedAt === b.deletedAt && a.versions.length === b.versions.length &&
@@ -376,8 +401,24 @@ const sameDeleted = (a: BackupDeletedSong, b: BackupDeletedSong) =>
   });
 const roleOf = (key: string, trackIds: Set<string>): "dj" | "sample" | "other" =>
   trackIds.has(key) ? "dj" : key.startsWith("sample:") ? "sample" : "other";
+const sameContent = (a: unknown, b: unknown) => {
+  const cut = (x: unknown) => {
+    if (!x || typeof x !== "object" || Array.isArray(x)) return JSON.stringify(x);
+    const { updated: _updated, ...rest } = x as Record<string, unknown>;
+    return JSON.stringify(rest);
+  };
+  return cut(a) === cut(b);
+};
+const itemTime = (updated: number | undefined, fallback: number) =>
+  typeof updated === "number" && Number.isFinite(updated) ? updated : fallback;
+const localTrackTime = (t: DjTrack) => itemTime(t.updated, t.added);
+const localPlaylistTime = (p: Playlist) => itemTime(p.updated, 0);
+const localGeneratedTime = (g: BackupGenerated) => itemTime(g.updated, 0);
+const backupItemTime = (updated: number | undefined, manifest: BackupManifest) => itemTime(updated, manifest.createdAt);
+const localSettingTime = (existing: ExistingDevice, key: string) => itemTime(existing.settingTimes?.[key], 0);
+const backupSettingTime = (manifest: BackupManifest, key: string) => itemTime(manifest.settingTimes?.[key], manifest.createdAt);
 
-// Lists exactly what restore will add or replace. A newer local song needs overwriteNewer before it changes.
+// Lists exactly what restore will add or replace. A newer local copy needs overwriteNewer before it changes.
 export function restorePreview(manifest: BackupManifest, existing: ExistingDevice, choice: RestoreChoice = { overwriteNewer: false }): RestorePreview {
   const localSongs = new Map(existing.songs.map((s) => [s.id, s]));
   const add: SongChange[] = [], replace: SongChange[] = [];
@@ -410,47 +451,86 @@ export function restorePreview(manifest: BackupManifest, existing: ExistingDevic
 
   const localDeleted = new Map((existing.deleted ?? []).map((item) => [item.id, item]));
   const deletedAdd: BackupDeletedSong[] = [], deletedReplace: BackupDeletedSong[] = [];
+  const deletedKeep: BackupDeletedSong[] = [], deletedNewer: BackupDeletedSong[] = [];
   let deletedSame = 0;
   for (const item of manifest.deleted ?? []) {
     const local = localDeleted.get(item.id);
     if (!local) deletedAdd.push(item);
     else if (sameDeleted(local, item)) deletedSame++;
-    else deletedReplace.push(item);
+    else if (local.deletedAt > item.deletedAt) {
+      deletedNewer.push(local);
+      if (choice.overwriteNewer) deletedReplace.push(item); else deletedKeep.push(local);
+    } else deletedReplace.push(item);
   }
 
   const localTracks = new Map(existing.tracks.map((t) => [t.id, t]));
   const trackAdd: DjTrack[] = [], trackReplace: DjTrack[] = [];
+  const trackKeep: DjTrack[] = [], trackNewer: DjTrack[] = [];
   let trackSame = 0;
   for (const track of manifest.tracks) {
     const local = localTracks.get(track.id);
     if (!local) trackAdd.push(track);
-    else if (sameJson(local, track)) trackSame++;
-    else trackReplace.push(track);
+    else if (sameContent(local, track)) trackSame++;
+    else if (localTrackTime(local) > backupItemTime(track.updated, manifest)) {
+      trackNewer.push(local);
+      if (choice.overwriteNewer) trackReplace.push(track); else trackKeep.push(local);
+    } else trackReplace.push(track);
   }
 
   const localPlaylists = new Map(existing.playlists.map((p) => [p.id, p]));
   const playlistAdd: Playlist[] = [], playlistReplace: Playlist[] = [];
+  const playlistKeep: Playlist[] = [], playlistNewer: Playlist[] = [];
   let playlistSame = 0;
   for (const playlist of manifest.playlists) {
     const local = localPlaylists.get(playlist.id);
     if (!local) playlistAdd.push(playlist);
-    else if (sameJson(local, playlist)) playlistSame++;
-    else playlistReplace.push(playlist);
+    else if (sameContent(local, playlist)) playlistSame++;
+    else if (localPlaylistTime(local) > backupItemTime(playlist.updated, manifest)) {
+      playlistNewer.push(local);
+      if (choice.overwriteNewer) playlistReplace.push(playlist); else playlistKeep.push(local);
+    } else playlistReplace.push(playlist);
   }
 
   const localGenerated = new Map(existing.generated.map((g) => [g.id, g]));
   const generatedAdd: BackupGenerated[] = [], generatedReplace: BackupGenerated[] = [];
+  const generatedKeep: BackupGenerated[] = [], generatedNewer: BackupGenerated[] = [];
   let generatedSame = 0;
   for (const item of manifest.generated) {
     const local = localGenerated.get(item.id);
     if (!local) generatedAdd.push(item);
-    else if (local.name === item.name) generatedSame++;
-    else generatedReplace.push(item);
+    else if (sameContent(local, item)) generatedSame++;
+    else if (localGeneratedTime(local) > backupItemTime(item.updated, manifest)) {
+      generatedNewer.push(local);
+      if (choice.overwriteNewer) generatedReplace.push(item); else generatedKeep.push(local);
+    } else generatedReplace.push(item);
   }
 
   const existingAudio = new Set(existing.audioKeys);
   const audioAdd: BackupAudio[] = [], audioReplace: BackupAudio[] = [];
+  const audioKeep: BackupAudio[] = [], audioNewer: BackupAudio[] = [];
   const trackIds = new Set(manifest.tracks.map((t) => t.id));
+  const manifestTracks = new Map(manifest.tracks.map((t) => [t.id, t]));
+  const manifestGenerated = new Map(manifest.generated.map((g) => [g.id, g]));
+  const localAudioTime = (key: string) => {
+    const track = localTracks.get(key);
+    if (track) return localTrackTime(track);
+    if (key.startsWith("sample:")) {
+      const generated = localGenerated.get(key.slice(7));
+      if (generated) return localGeneratedTime(generated);
+      if (Object.prototype.hasOwnProperty.call(existing.settings, "openprod-user-samples")) return localSettingTime(existing, "openprod-user-samples");
+    }
+    return 0;
+  };
+  const backupAudioTime = (key: string) => {
+    const track = manifestTracks.get(key);
+    if (track) return backupItemTime(track.updated, manifest);
+    if (key.startsWith("sample:")) {
+      const generated = manifestGenerated.get(key.slice(7));
+      if (generated) return backupItemTime(generated.updated, manifest);
+      if (Object.prototype.hasOwnProperty.call(manifest.settings, "openprod-user-samples")) return backupSettingTime(manifest, "openprod-user-samples");
+    }
+    return manifest.createdAt;
+  };
   const byRole: RestorePreview["audio"]["byRole"] = {
     dj: { add: 0, replace: 0, bytes: 0 },
     sample: { add: 0, replace: 0, bytes: 0 },
@@ -458,19 +538,37 @@ export function restorePreview(manifest: BackupManifest, existing: ExistingDevic
   };
   for (const item of manifest.audio) {
     const isReplace = existingAudio.has(item.key), role = roleOf(item.key, trackIds);
-    if (isReplace) audioReplace.push(item); else audioAdd.push(item);
-    byRole[role][isReplace ? "replace" : "add"]++;
-    byRole[role].bytes += item.size;
+    if (!isReplace) {
+      audioAdd.push(item);
+      byRole[role].add++;
+      byRole[role].bytes += item.size;
+    } else if (localAudioTime(item.key) > backupAudioTime(item.key)) {
+      audioNewer.push(item);
+      if (choice.overwriteNewer) {
+        audioReplace.push(item);
+        byRole[role].replace++;
+        byRole[role].bytes += item.size;
+      } else audioKeep.push(item);
+    } else {
+      audioReplace.push(item);
+      byRole[role].replace++;
+      byRole[role].bytes += item.size;
+    }
   }
 
   const settingAdd: LabeledSetting[] = [], settingReplace: LabeledSetting[] = [];
+  const settingKeep: LabeledSetting[] = [], settingNewer: LabeledSetting[] = [];
   let settingSame = 0;
   for (const [key, value] of Object.entries(manifest.settings)) {
     const label = settingLabel(key, manifest);
     const local = Object.prototype.hasOwnProperty.call(existing.settings, key) ? existing.settings[key] : null;
     if (local === null) settingAdd.push({ key, label });
     else if (local === value) settingSame++;
-    else settingReplace.push({ key, label });
+    else if (localSettingTime(existing, key) > backupSettingTime(manifest, key)) {
+      const info = { key, label };
+      settingNewer.push(info);
+      if (choice.overwriteNewer) settingReplace.push(info); else settingKeep.push(info);
+    } else settingReplace.push({ key, label });
   }
 
   const finalSongs = new Map(localSongs);
@@ -482,12 +580,12 @@ export function restorePreview(manifest: BackupManifest, existing: ExistingDevic
   return {
     songs: { add, replace, keep, newer, same },
     versionsToAdd,
-    deleted: { add: deletedAdd, replace: deletedReplace, same: deletedSame },
-    tracks: { add: trackAdd, replace: trackReplace, same: trackSame },
-    playlists: { add: playlistAdd, replace: playlistReplace, same: playlistSame },
-    generated: { add: generatedAdd, replace: generatedReplace, same: generatedSame },
-    audio: { included: manifest.includesAudio, add: audioAdd, replace: audioReplace, byRole },
-    settings: { add: settingAdd, replace: settingReplace, same: settingSame },
+    deleted: { add: deletedAdd, replace: deletedReplace, keep: deletedKeep, newer: deletedNewer, same: deletedSame },
+    tracks: { add: trackAdd, replace: trackReplace, keep: trackKeep, newer: trackNewer, same: trackSame },
+    playlists: { add: playlistAdd, replace: playlistReplace, keep: playlistKeep, newer: playlistNewer, same: playlistSame },
+    generated: { add: generatedAdd, replace: generatedReplace, keep: generatedKeep, newer: generatedNewer, same: generatedSame },
+    audio: { included: manifest.includesAudio, add: audioAdd, replace: audioReplace, keep: audioKeep, newer: audioNewer, byRole },
+    settings: { add: settingAdd, replace: settingReplace, keep: settingKeep, newer: settingNewer, same: settingSame },
     nextActive,
     opensSong: activeSong?.name ?? "",
     activeChanged,

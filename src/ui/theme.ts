@@ -1,4 +1,5 @@
 import { EXTRA_PRESETS } from "./themePresets.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 // Themes: every color, the text size, corner radius, density and font are CSS variables.
 // Presets are starting points; any value can be changed and the result exported as JSON.
@@ -151,7 +152,7 @@ export function applyTheme(t: Theme = current) {
   s.setProperty("color-scheme", light ? "light" : "dark");
   document.documentElement.dataset.light = light ? "1" : "";
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t.colors.bg1);
-  try { localStorage.setItem(KEY, JSON.stringify(t)); } catch { /* storage full */ }
+  try { saveSetting(KEY, JSON.stringify(t)); } catch { /* storage full */ }
   applyA11y();
 }
 
@@ -193,7 +194,7 @@ export function applyA11y() {
     s.setProperty("--warn", p.warn); s.setProperty("--bad", p.bad);
     if (a11y.vision === "mono") s.setProperty("--clip-s", "0%");
   }
-  try { localStorage.setItem(A11Y_KEY, JSON.stringify(a11y)); } catch { /* storage full */ }
+  try { saveSetting(A11Y_KEY, JSON.stringify(a11y)); } catch { /* storage full */ }
 }
 
 // Text that can be read on a color.

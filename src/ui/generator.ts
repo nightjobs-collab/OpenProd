@@ -6,6 +6,7 @@ import { encodeWav } from "../io/wav.ts";
 import { app } from "./app.ts";
 import { ERROR_GUIDES, errorText } from "../io/error-guidance.ts";
 import { h, button, select, download, setErrorText } from "./dom.ts";
+import { saveSetting } from "../io/local-times.ts";
 
 const bankKey="openprod-recipes-v1";
 const keys=["C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B"];
@@ -153,7 +154,7 @@ export function generator(create:(p:Project,form:Form)=>void){
     const k=name.value.trim(),r=read();
     if(!k || Object.hasOwn(genres,k) || custom.has(k)){status.textContent="Choose a new genre name.";return;}
     if(!validRecipe(r)){status.textContent="Check the settings and select a kick.";return;}
-    try{localStorage.setItem(bankKey,JSON.stringify([...custom,[k,r]]));}
+    try{saveSetting(bankKey,JSON.stringify([...custom,[k,r]]));}
     catch{status.textContent=errorText(ERROR_GUIDES.generatorGenre);return;}
     custom.set(k,r);genre.append(h("option",{value:k},k));genre.value=k;status.textContent="Saved on this device.";
   });

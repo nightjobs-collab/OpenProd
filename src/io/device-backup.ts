@@ -5,6 +5,7 @@ import {
   type ExistingDevice, type RestoreChoice, type RestorePreview,
 } from "./backup.ts";
 import { ERROR_GUIDES, UserError } from "./error-guidance.ts";
+import { readSettingTimes, writeSettingTimes } from "./local-times.ts";
 import { pruneDeleted } from "./recently-deleted.ts";
 
 // Browser storage adapter for device backups. The pure format and preview rules live in backup.ts.
@@ -131,9 +132,11 @@ async function readLibrary(): Promise<LibraryContents> {
         } else if (value instanceof Blob) {
           blobs.set(key, value);
         } else if (key.startsWith("generated:") && value && typeof value === "object") {
-          const item = value as { id?: unknown; name?: unknown };
+          const item = value as { id?: unknown; name?: unknown; updated?: unknown };
           if (typeof item.id === "string" && typeof item.name === "string") {
-            generated.push({ id: item.id, name: item.name });
+            const sample: BackupGenerated = { id: item.id, name: item.name };
+            if (typeof item.updated === "number" && Number.isFinite(item.updated) && item.updated >= 0) sample.updated = item.updated;
+            generated.push(sample);
             generatedValues.push({ key, value });
           }
         }
@@ -163,10 +166,18 @@ function readSettings(): Record<string, string> {
 function applySettings(plan: RestorePlan) {
   const deletes = plan.settingsDelete;
   const puts = Object.entries(plan.settingsPut);
-  if (!deletes.length && !puts.length) return;
+  const timePuts = Object.entries(plan.settingTimesPut ?? {});
+  const timeDeletes = plan.settingTimesDelete ?? [];
+  if (!deletes.length && !puts.length && !timePuts.length && !timeDeletes.length) return;
   try {
     for (const key of deletes) if (isBackupSettingKey(key)) localStorage.removeItem(key);
     for (const [key, value] of puts) if (isBackupSettingKey(key)) localStorage.setItem(key, value);
+    if (timePuts.length || timeDeletes.length) {
+      const times = readSettingTimes();
+      for (const key of timeDeletes) delete times[key];
+      for (const [key, time] of timePuts) if (isBackupSettingKey(key)) times[key] = time;
+      writeSettingTimes(times);
+    }
   } catch {
     throw new Error("Not enough room to restore settings. Free some space and try again.");
   }
@@ -192,12 +203,19 @@ export async function existingDevice(): Promise<ExistingDevice> {
     generated: library.generated,
     audioKeys: [...library.blobs.keys()],
     settings,
+    settingTimes: readSettingTimes(),
   };
 }
 
 export async function captureBackup(options: { includeAudio: boolean }, now = Date.now()): Promise<{ manifest: BackupManifest; files: Map<string, Uint8Array> }> {
   const [songs, allVersions, library] = await Promise.all([readSongs(), readVersions(), readLibrary()]);
   const settings = readSettings();
+  const times = readSettingTimes();
+  const settingTimes: Record<string, number> = {};
+  for (const key of Object.keys(settings)) {
+    const time = times[key];
+    if (typeof time === "number" && Number.isFinite(time) && time > 0) settingTimes[key] = time;
+  }
   const songIds = new Set(songs.songs.map((s) => s.id));
   const deleted = pruneDeleted(songs.deleted, now);
   const manifest: BackupManifest = {
@@ -215,6 +233,7 @@ export async function captureBackup(options: { includeAudio: boolean }, now = Da
     generated: options.includeAudio ? library.generated : [],
     audio: [],
     settings,
+    ...(Object.keys(settingTimes).length ? { settingTimes } : {}),
   };
   const files = new Map<string, Uint8Array>();
   if (options.includeAudio) {
@@ -252,6 +271,7 @@ type DeviceSnapshot = {
   generated: GeneratedValue[];
   audio: SnapshotAudio[];
   settings: Record<string, string>;
+  settingTimes: Record<string, number>;
 };
 
 type RestorePlan = {
@@ -271,6 +291,8 @@ type RestorePlan = {
   audioDelete: string[];
   settingsPut: Record<string, string>;
   settingsDelete: string[];
+  settingTimesPut: Record<string, number>;
+  settingTimesDelete: string[];
   active: string | null;
 };
 
@@ -359,7 +381,7 @@ function emptyPlan(): RestorePlan {
     songsPut: [], songsDelete: [], versionsPut: [], versionsDelete: [],
     deletedPut: [], deletedDelete: [], tracksPut: [], tracksDelete: [],
     playlistsPut: [], playlistsDelete: [], generatedPut: [], generatedDelete: [],
-    audioPut: [], audioDelete: [], settingsPut: {}, settingsDelete: [], active: null,
+    audioPut: [], audioDelete: [], settingsPut: {}, settingsDelete: [], settingTimesPut: {}, settingTimesDelete: [], active: null,
   };
 }
 
@@ -372,6 +394,7 @@ function planHasChanges(plan: RestorePlan): boolean {
     plan.generatedPut.length > 0 || plan.generatedDelete.length > 0 ||
     plan.audioPut.length > 0 || plan.audioDelete.length > 0 ||
     Object.keys(plan.settingsPut).length > 0 || plan.settingsDelete.length > 0 ||
+    Object.keys(plan.settingTimesPut ?? {}).length > 0 || (plan.settingTimesDelete ?? []).length > 0 ||
     plan.active !== null;
 }
 
@@ -397,15 +420,18 @@ async function captureSnapshot(now = Date.now()): Promise<DeviceSnapshot> {
     generated: library.generatedValues,
     audio,
     settings: readSettings(),
+    settingTimes: readSettingTimes(),
   };
 }
 
 function snapshotExisting(snapshot: DeviceSnapshot): ExistingDevice {
   const generated: BackupGenerated[] = [];
   for (const item of snapshot.generated) {
-    const value = item.value as { id?: unknown; name?: unknown } | null;
+    const value = item.value as { id?: unknown; name?: unknown; updated?: unknown } | null;
     if (value && typeof value === "object" && typeof value.id === "string" && typeof value.name === "string") {
-      generated.push({ id: value.id, name: value.name });
+      const sample: BackupGenerated = { id: value.id, name: value.name };
+      if (typeof value.updated === "number" && Number.isFinite(value.updated) && value.updated >= 0) sample.updated = value.updated;
+      generated.push(sample);
     }
   }
   return {
@@ -418,6 +444,7 @@ function snapshotExisting(snapshot: DeviceSnapshot): ExistingDevice {
     generated,
     audioKeys: snapshot.audio.map((item) => item.key),
     settings: snapshot.settings,
+    settingTimes: snapshot.settingTimes ?? {},
   };
 }
 
@@ -433,7 +460,9 @@ function backupPlan(manifest: BackupManifest, files: Map<string, Uint8Array>, pr
   plan.tracksPut.push(...preview.tracks.add, ...preview.tracks.replace);
   plan.playlistsPut.push(...preview.playlists.add, ...preview.playlists.replace);
   for (const item of [...preview.generated.add, ...preview.generated.replace]) {
-    plan.generatedPut.push({ key: "generated:" + item.id, value: { id: item.id, name: item.name } });
+    const value: { id: string; name: string; updated?: number } = { id: item.id, name: item.name };
+    if (item.updated !== undefined) value.updated = item.updated;
+    plan.generatedPut.push({ key: "generated:" + item.id, value });
   }
   for (const item of [...preview.audio.add, ...preview.audio.replace]) {
     const bytes = files.get(item.key);
@@ -447,6 +476,7 @@ function backupPlan(manifest: BackupManifest, files: Map<string, Uint8Array>, pr
   }
   for (const item of [...preview.settings.add, ...preview.settings.replace]) {
     plan.settingsPut[item.key] = manifest.settings[item.key];
+    plan.settingTimesPut[item.key] = manifest.settingTimes?.[item.key] ?? manifest.createdAt;
   }
   plan.active = preview.activeChanged ? preview.nextActive : null;
   return plan;
@@ -501,8 +531,15 @@ function inversePlan(snapshot: DeviceSnapshot, plan: RestorePlan): RestorePlan {
   }
 
   for (const key of new Set([...Object.keys(plan.settingsPut), ...plan.settingsDelete])) {
-    if (Object.prototype.hasOwnProperty.call(snapshot.settings, key)) inverse.settingsPut[key] = snapshot.settings[key];
-    else inverse.settingsDelete.push(key);
+    if (Object.prototype.hasOwnProperty.call(snapshot.settings, key)) {
+      inverse.settingsPut[key] = snapshot.settings[key];
+      const time = snapshot.settingTimes?.[key];
+      if (typeof time === "number" && Number.isFinite(time) && time > 0) inverse.settingTimesPut[key] = time;
+      else inverse.settingTimesDelete.push(key);
+    } else {
+      inverse.settingsDelete.push(key);
+      inverse.settingTimesDelete.push(key);
+    }
   }
   return inverse;
 }
