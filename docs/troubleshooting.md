@@ -130,6 +130,9 @@ OPENPROD_CHROME="/path/to/chrome" npx openprod render night-drive
 - A backup made by a different OpenProd version cannot be restored. Use a backup from the same version.
 - If restore says an audio file is missing, make a new backup with audio included, then try again.
 - If storage is full, free some space or allow site storage, then restore the backup again.
+- Each restore saves a local restore point first. If a restore fails, OpenProd puts the device back as it was. If there is no room for the restore point, the restore does not start. Free some space and try again.
+- If the message says a restore could not finish, free some space and reload the page. OpenProd finishes putting the device back on the next start.
+- To undo a completed restore, choose **Undo restore** in the folder menu or **Songs**. It puts back the items changed by the last restore and removes items the restore added. Save or export other work first.
 
 ## Save failed or storage is almost full
 

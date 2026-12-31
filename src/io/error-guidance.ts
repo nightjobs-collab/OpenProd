@@ -423,6 +423,42 @@ export const ERROR_GUIDES = {
     action: "Make a new backup with audio included and try again",
     section: "a-backup-will-not-open-or-restore",
   },
+  backupRestorePoint: {
+    failed: "Could not start restoring this backup",
+    cause: "There is not enough room to save a restore point before restoring",
+    action: "Free some space and try again, because this device is unchanged",
+    section: "a-backup-will-not-open-or-restore",
+  },
+  backupRestoreUnchanged: {
+    failed: "Could not restore this backup",
+    cause: "The file may be incomplete or browser storage may be full",
+    action: "Free some space or choose another backup file and try again, because this device is unchanged",
+    section: "a-backup-will-not-open-or-restore",
+  },
+  backupRestoreIncomplete: {
+    failed: "Could not finish restoring this backup",
+    cause: "Browser storage may be full or blocked",
+    action: "Free some space and reload the page to put this device back",
+    section: "a-backup-will-not-open-or-restore",
+  },
+  backupUndoUnchanged: {
+    failed: "Could not undo the last restore",
+    cause: "Browser storage may be full or blocked",
+    action: "Free some space and try again, because this device is unchanged",
+    section: "a-backup-will-not-open-or-restore",
+  },
+  backupUndoIncomplete: {
+    failed: "Could not finish undoing the last restore",
+    cause: "Browser storage may be full or blocked",
+    action: "Free some space and reload the page to put this device back",
+    section: "a-backup-will-not-open-or-restore",
+  },
+  backupUndoMissing: {
+    failed: "There is no restore to undo",
+    cause: "No completed restore is saved on this device",
+    action: "Restore a backup first, then choose Undo restore",
+    section: "a-backup-will-not-open-or-restore",
+  },
   saveCurrent: {
     failed: "Save failed",
     cause: "This browser could not store the current song",

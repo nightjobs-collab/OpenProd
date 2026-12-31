@@ -12,7 +12,8 @@ import { clipOf, demoProject, defaultSynth, newClip, newTrack } from "../core/pr
 import { encodeWav } from "../io/wav.ts";
 import { EXPORT_FORMATS, MIME, encodeAudio, extOf } from "../io/audio.ts";
 import { openHistory } from "./history.ts";
-import { openBackupDialog, openRestoreBackup } from "./backup.ts";
+import { openBackupDialog, openRestoreBackup, undoLastRestore } from "./backup.ts";
+import { restorePointInfo } from "../io/device-backup.ts";
 import { audioIn, measureDelay, recPrefs, saveRecPrefs } from "./recording.ts";
 import { exportPref, setExportFormat } from "./master.ts";
 import { addBufferToLibrary, openOutputs } from "./dj.ts";
@@ -153,6 +154,14 @@ export async function exportProject(): Promise<boolean> {
 export function fileMenu(): HTMLElement {
   const p = app.project;
   const item = (label: string, f: () => void | Promise<void>, hint = "") => h("button", { class: "mi", onclick: async () => { close(); try { await f(); } catch (e) { toastError(e, ERROR_GUIDES.exportProject); } } }, h("span", null, label), h("span", { class: "muted xs" }, hint));
+  const undoItem = item("Undo restore", undoLastRestore, "no restore to undo");
+  undoItem.disabled = true;
+  void restorePointInfo().then((info) => {
+    if (!info) return;
+    undoItem.disabled = false;
+    const hint = undoItem.querySelector(".muted");
+    if (hint) hint.textContent = `put back ${new Date(info.createdAt).toLocaleString()}`;
+  }, () => {});
   const menu = h("div", { class: "menu" },
     h("div", { class: "glabel" }, "Project"),
     item("New", () => { if (confirm("Start a new, empty project? Save first if you want to keep this one.")) app.setProject({ ...demoProject(), name: "Untitled", tracks: [] }); }),
@@ -169,6 +178,7 @@ export function fileMenu(): HTMLElement {
     h("div", { class: "glabel" }, "Device backup"),
     item("Back up this device", openBackupDialog, "songs, DJ library, settings"),
     item("Restore from backup", openRestoreBackup, ".openprod-backup with preview"),
+    undoItem,
     h("div", { class: "glabel" }, "Export"),
     h("label", { class: "mi fmt" }, h("span", null, "Audio format"), select(exportPref.format, EXPORT_FORMATS, (v) => setExportFormat(v), "xs")),
     item("Mixdown", async () => {

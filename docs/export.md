@@ -53,6 +53,8 @@ Use **Back up this device** in the folder menu or **Songs** to keep all local wo
 
 **Restore from backup** shows a preview before it writes anything. The preview lists songs, earlier versions, recently deleted songs, DJ tracks, playlists, generated samples, audio files and settings that will be added or replaced. A song that is newer on this device is kept unless you tick the choice to replace newer songs. Items on this device that are not in the backup stay. Plugin trust and code approvals stay on the device and are not carried in a backup. If audio is not included, the preview says so and existing audio on the device is left alone.
 
+Each restore saves a local restore point first and runs as one step. If it cannot finish, the device goes back to its state before the restore. If the page closes during a restore, the next start puts the device back before loading the library. Only the most recent restore point is kept. After a restore, choose **Undo restore** in the folder menu or **Songs** to put back the items changed by that restore and remove items it added.
+
 Keep **Export project** for sharing one song or moving one song between browsers.
 
 ## DJ formats

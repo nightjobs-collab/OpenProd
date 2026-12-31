@@ -166,7 +166,7 @@ OpenProd already does many hard things well: projects stay on the device, import
 
 ## 5. Device backup and restore follow-ups
 
-Ranked by value. These are ideas only. No app code was changed.
+Ranked by value. Items marked Done are in the app. The rest are still ideas.
 
 ### 5.1 Make restore all-or-nothing with an automatic restore point
 
@@ -177,6 +177,8 @@ Ranked by value. These are ideas only. No app code was changed.
 **Why it matters.** A restore must not be the step that loses work.
 
 **Done when.** A failed restore leaves the device as it was. The user can undo a completed restore.
+
+**Status.** Done. A restore saves a local restore point before it writes anything and uses a pending record to undo every change if a step fails. The next start rolls back a restore that was interrupted. **Undo restore** is in the folder menu and the Songs dialog and reverts only the items changed by the last restore. Tests cover a failed restore that keeps newer local work, Undo restore, and recovery after an interrupted restore.
 
 ### 5.2 Protect newer local data in every section
 
@@ -270,4 +272,4 @@ Ranked by value. These are ideas only. No app code was changed.
 
 ## Suggested first change
 
-All items in section 2 to 4 are done. The items in section 5 are the next review list.
+All items in section 2 to 4 are done. In section 5, item 5.1 is done. The rest of section 5 is the next review list.

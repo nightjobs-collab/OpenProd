@@ -121,6 +121,10 @@ Open the folder menu or **Songs** and choose **Back up this device**. The backup
 
 Choose **Restore from backup** and pick an `.openprod-backup` file. A preview lists what will be added or replaced: songs, earlier versions, recently deleted songs, DJ tracks, playlists, generated samples, audio files and settings. Restored recently deleted songs come back in Recently deleted with their earlier versions, so you can restore them when you want. If a song on this device is newer than the copy in the backup, it stays unchanged unless you tick the choice to replace newer songs. Items on this device that are not in the backup stay. If the backup has no audio, existing audio is untouched and the preview says that songs or DJ tracks may need their original files. After the restore the page reloads. Press **Start the studio** to open the restored song.
 
+Before a restore writes anything, OpenProd saves a restore point on this device with the songs, library items and settings that the restore may change. Only the most recent restore point is kept. A restore runs as one step: if it cannot finish, OpenProd puts the changed items back and says that the device is unchanged. If the page closes during a restore, the next start puts the device back before it loads the library.
+
+After a restore, open **Songs** or the folder menu and choose **Undo restore**. Undo puts back the items changed by the last restore and removes items that the restore added. Save or export other work first, because changes to those restored items are replaced.
+
 Use **Export project** when you want to share or move only one song. Keep the single-project export for sending music to another person.
 
 

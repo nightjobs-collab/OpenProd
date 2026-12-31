@@ -30,6 +30,7 @@ import { addTrack } from "./ui/session.ts";
 import { demoProject, type Project } from "./core/project.ts";
 import { position } from "./core/time.ts";
 import { openBook, parseProject } from "./io/songs.ts";
+import { recoverInterruptedRestore } from "./io/device-backup.ts";
 import { latestVersion, type Version } from "./io/history.ts";
 import { elapsed, markSessionStart, uncleanStart } from "./io/save-health.ts";
 import { layout } from "./ui/layout.ts";
@@ -89,6 +90,7 @@ function keysUp(e: KeyboardEvent) {
 
 async function start() {
   applyTheme();
+  try { await recoverInterruptedRestore(); } catch (e) { toastError(e, ERROR_GUIDES.backupRestoreIncomplete); }
   await openBook().catch(() => { /* the save state says so once the studio opens */ });
   // A marker from an earlier start means that page did not close cleanly. Offer its last kept version.
   let recovery: { version: Version; project: Project } | null = null;

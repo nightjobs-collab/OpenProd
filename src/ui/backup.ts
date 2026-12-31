@@ -4,7 +4,7 @@ import {
   BACKUP_EXTENSION, hasRestoreChanges, packBackup, restorePreview, unpackBackup,
   type BackupAudio, type BackupFile, type BackupManifest, type ExistingDevice, type RestorePreview,
 } from "../io/backup.ts";
-import { applyBackup, audioStats, captureBackup, existingDevice } from "../io/device-backup.ts";
+import { applyBackup, audioStats, captureBackup, existingDevice, restorePointInfo, undoRestore } from "../io/device-backup.ts";
 import { ERROR_GUIDES, UserError } from "../io/error-guidance.ts";
 import { app } from "./app.ts";
 import { button, download, h, icon, pickFile, setErrorText, toast, toastError } from "./dom.ts";
@@ -17,6 +17,31 @@ async function keepCurrent(next: "back up this device" | "restore a backup") {
   if (app.status === "Edited" && !app.save(true)) throw new UserError(guide);
   try { await saved(); } catch { /* the status below says whether the save failed */ }
   if (app.status === "Save failed") throw new UserError(guide);
+}
+
+export async function undoLastRestore() {
+  let info;
+  try {
+    info = await restorePointInfo();
+  } catch (e) {
+    toastError(e, ERROR_GUIDES.backupDevice);
+    return;
+  }
+  if (!info) {
+    toastError(new UserError(ERROR_GUIDES.backupUndoMissing), ERROR_GUIDES.backupUndoUnchanged);
+    return;
+  }
+  const when = new Date(info.createdAt).toLocaleString();
+  if (!confirm(`Undo the last restore from ${when}? Songs, library items and settings changed by that restore go back to their earlier copies. Items the restore added are removed.`)) return;
+  try {
+    await keepCurrent("restore a backup");
+    toast("Undoing the last restore...");
+    await undoRestore();
+    toast("Restore undone. Reloading the studio...");
+    setTimeout(() => location.reload(), 300);
+  } catch (e) {
+    toastError(e, ERROR_GUIDES.backupUndoUnchanged);
+  }
 }
 
 export function openBackupDialog() {
@@ -197,9 +222,11 @@ export async function openRestoreBackup() {
       setTimeout(() => location.reload(), 300);
     } catch (e) {
       status.className = "bad";
-      setErrorText(status, e, ERROR_GUIDES.backupRestore);
-      restore.disabled = !hasRestoreChanges(restorePreview(manifest, existing, { overwriteNewer }));
-      choiceHost.querySelectorAll("input").forEach((input) => { input.disabled = false; });
+      setErrorText(status, e, ERROR_GUIDES.backupRestoreUnchanged);
+      const needsReload = e instanceof UserError && e.guidance === ERROR_GUIDES.backupRestoreIncomplete;
+      restore.disabled = needsReload || !hasRestoreChanges(restorePreview(manifest, existing, { overwriteNewer }));
+      restore.title = needsReload ? "Reload the page to finish recovery." : restore.disabled ? "Nothing to restore." : "";
+      choiceHost.querySelectorAll("input").forEach((input) => { input.disabled = needsReload; });
     }
   }, { class: "primary" });
 

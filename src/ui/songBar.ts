@@ -8,7 +8,8 @@ import { elapsed, formatSize, freeSpace } from "../io/save-health.ts";
 import { app } from "./app.ts";
 import { button, h, icon, setErrorText, toast } from "./dom.ts";
 import { EXPORT_CANCELLED, exportProject, openFile } from "./files.ts";
-import { openBackupDialog, openRestoreBackup } from "./backup.ts";
+import { openBackupDialog, openRestoreBackup, undoLastRestore } from "./backup.ts";
+import { restorePointInfo } from "../io/device-backup.ts";
 import { isBeat } from "./beat.ts";
 
 export function songBar() {
@@ -89,6 +90,7 @@ function songs(rename = false) {
     spaceHealth.classList.toggle("warn", space.known && space.low);
     spaceHealth.textContent = space.known ? `${formatSize(space.free)} free of ${formatSize(app.quota ?? 0)}.${space.low ? " Storage is almost full." : ""}` : "Unknown.";
   };
+  const restorePointHost = h("div", { class: "restore-point" });
   const dialog = h("dialog", { class: "song-dialog", "aria-label": "Song library" });
   const action = (label: string, fn: () => void | Promise<void>) => button(label, async () => {
     try { await fn(); } catch (e) {
@@ -211,9 +213,28 @@ function songs(rename = false) {
         message.textContent = "";
         if (!(await exportProject())) message.textContent = EXPORT_CANCELLED;
       })),
+    restorePointHost,
     h("div", { class: "song-line" },
       action("Back up this device", () => { dialog.close(); openBackupDialog(); }),
       action("Restore from backup", async () => { dialog.close(); await openRestoreBackup(); })));
+  const loadRestorePoint = async () => {
+    try {
+      const info = await restorePointInfo();
+      if (!info) { restorePointHost.replaceChildren(); return; }
+      const undo = button("Undo restore", async () => {
+        dialog.close();
+        await undoLastRestore();
+      });
+      undo.title = "Put back the items changed by the last restore";
+      const when = new Date(info.createdAt).toLocaleString();
+      restorePointHost.replaceChildren(
+        h("p", { class: "muted xs" }, `Restore point from ${when}. Undo restore puts back the items changed by the last restore and removes items it added.`),
+        undo,
+      );
+    } catch {
+      restorePointHost.replaceChildren();
+    }
+  };
   showSave();
   showVersions();
   showSpace();
@@ -227,6 +248,7 @@ function songs(rename = false) {
   void openBook().then(refresh, () => { message.textContent = errorText(ERROR_GUIDES.songStorage); });
   try { refresh(); } catch { message.textContent = errorText(ERROR_GUIDES.songStorage); }
   void loadDeleted();
+  void loadRestorePoint();
   dialog.onclose = () => { stopHealth(); dialog.remove(); };
   document.body.append(dialog);
   dialog.showModal();
