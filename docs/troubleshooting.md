@@ -134,6 +134,7 @@ OPENPROD_CHROME="/path/to/chrome" npx openprod render night-drive
 - Each restore saves a local restore point first. If a restore fails, OpenProd puts the device back as it was. If there is no room for the restore point, the restore does not start. Free some space and try again.
 - If a backup or restore takes a long time, a progress dialog shows each step. Choose **Cancel** to stop it. A cancelled backup downloads nothing. A cancelled restore puts the device back as it was.
 - If restore says there is not enough free space, free some space and try again. The restore does not start and the device is unchanged.
+- An encrypted backup asks for its password when you pick the file. If the password is wrong, OpenProd says so and lets you try again. A lost password cannot be recovered, including by OpenProd.
 - If the message says a restore could not finish, free some space and reload the page. OpenProd finishes putting the device back on the next start.
 - To undo a completed restore, choose **Undo restore** in the folder menu or **Songs**. It puts back the items changed by the last restore and removes items the restore added. Save or export other work first.
 

@@ -25,7 +25,7 @@ Imports accept WAV, AIFF, FLAC, MP3, AAC/M4A, Ogg and Opus (what your browser ca
 | Export | Opens in |
 | --- | --- |
 | Save (`.openprod`) | OpenProd on any device. Plain JSON, one song with its local samples |
-| Device backup (`.openprod-backup`) | OpenProd on any device. A zip with the manifest and optional audio |
+| Device backup (`.openprod-backup`) | OpenProd on any device. A zip with the manifest and optional audio, or an encrypted file when a password is set |
 | DAWproject | Bitwig Studio, Studio One, Cubase and others. Tracks, mixer, clips, notes, scenes and the arrangement |
 | DAWproject with audio | Same, with rendered stems embedded |
 | MIDI file | Any DAW or notation app. The arrangement, one track per track |
@@ -51,9 +51,11 @@ Project import, project export, **Stems (zip of WAVs)** and **DAWproject with au
 
 Use **Back up this device** in the folder menu or **Songs** to keep all local work and settings in one file. The backup has every song and earlier version, Recently deleted songs and their earlier versions, the DJ library with analysis, cues and playlists, saved patches, generated genres, MIDI mappings, workspaces, themes and other settings. Choose whether to include DJ audio, recordings and local samples. Audio can be large. Without it, the backup keeps the library data and settings only. Waveform caches are not stored and rebuild when a track loads.
 
-**Restore from backup** shows a preview before it writes anything. The preview lists songs, earlier versions, recently deleted songs, DJ tracks, playlists, generated samples, audio files and settings that will be added or replaced. A copy that is newer on this device is kept unless you tick the choice to replace newer items. This covers songs, recently deleted songs, DJ tracks and cues, playlists, generated samples, audio files and settings such as saved patches and themes. Items on this device that are not in the backup stay. Plugin trust and code approvals stay on the device and are not carried in a backup. If audio is not included, the preview says so and existing audio on the device is left alone.
+Tick **Encrypt this backup with a password** to lock the file. OpenProd encrypts it with the encryption built into the browser. The file still has the `.openprod-backup` extension. If you lose the password, the backup cannot be opened. No one can recover it, including OpenProd. Keep the password somewhere safe, apart from the backup file.
 
-**Back up this device** and **Restore from backup** show a progress bar with **Cancel**. Cancel stops the task. A cancelled backup downloads nothing. A cancelled restore leaves the device unchanged. Before restore writes, OpenProd checks free space. If there is not enough room, the restore does not start and says why.
+**Restore from backup** shows a preview before it writes anything. An encrypted backup asks for its password first. A wrong password shows a clear message and lets you try again. The preview lists songs, earlier versions, recently deleted songs, DJ tracks, playlists, generated samples, audio files and settings that will be added or replaced. A copy that is newer on this device is kept unless you tick the choice to replace newer items. This covers songs, recently deleted songs, DJ tracks and cues, playlists, generated samples, audio files and settings such as saved patches and themes. Items on this device that are not in the backup stay. Plugin trust and code approvals stay on the device and are not carried in a backup. If audio is not included, the preview says so and existing audio on the device is left alone.
+
+**Back up this device** and **Restore from backup** show a progress bar with **Cancel**. Cancel stops the task. A cancelled backup downloads nothing. A cancelled restore leaves the device unchanged. Encryption and unlocking also work in chunks, so a large backup does not load all audio into memory. Before restore writes, OpenProd checks free space. If there is not enough room, the restore does not start and says why.
 
 Each restore saves a local restore point first and runs as one step. If it cannot finish, the device goes back to its state before the restore. If the page closes during a restore, the next start puts the device back before loading the library. Only the most recent restore point is kept. After a restore, choose **Undo restore** in the folder menu or **Songs** to put back the items changed by that restore and remove items it added.
 

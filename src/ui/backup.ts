@@ -4,6 +4,7 @@ import {
   BACKUP_EXTENSION, hasRestoreChanges, packBackupBlob, restorePreview, restoreRequiredBytes, unpackBackupBlob,
   type BackupAudio, type BackupFile, type BackupManifest, type ExistingDevice, type RestorePreview,
 } from "../io/backup.ts";
+import { BackupPasswordError, decryptBackup, encryptBackup, isEncryptedBackup } from "../io/backup-crypto.ts";
 import { applyBackup, audioStats, captureBackup, deviceFreeSpace, existingDevice, restorePointInfo, undoRestore } from "../io/device-backup.ts";
 import { ERROR_GUIDES, UserError } from "../io/error-guidance.ts";
 import { cancelledError, isCancelled } from "../io/portable.ts";
@@ -50,14 +51,70 @@ export async function undoLastRestore() {
   }
 }
 
+function askBackupPassword(message: string, wrong = false): Promise<string | null> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (value: string | null) => { if (done) return; done = true; resolve(value); };
+    const input = h("input", { type: "password", class: "name-in", placeholder: "Backup password", "aria-label": "Backup password", autocomplete: "off" }) as HTMLInputElement;
+    const messageLine = h("p", { class: wrong ? "bad" : "muted sm", role: wrong ? "alert" : "status" }, message);
+    const dialog = h("dialog", { class: "song-dialog backup-dialog", "aria-label": "Open encrypted backup" });
+    const open = button("Open backup", () => {
+      if (!input.value) {
+        messageLine.className = "bad";
+        messageLine.setAttribute("role", "alert");
+        messageLine.textContent = "Enter the backup password.";
+        input.focus();
+        return;
+      }
+      finish(input.value);
+      dialog.close();
+    }, { class: "primary" });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        open.click();
+      }
+    });
+    dialog.append(
+      h("div", { class: "song-line" }, h("h2", null, "Open encrypted backup"), button(icon("x"), () => { finish(null); dialog.close(); }, { class: "ghost", title: "Close" })),
+      messageLine,
+      h("p", { class: "muted xs" }, "This backup is locked with a password. If you lose the password, the backup cannot be opened. No one can recover it."),
+      h("div", { class: "song-line" }, h("span", { class: "muted sm" }, "Backup password"), input),
+      h("div", { class: "song-line backup-actions" }, button("Cancel", () => { finish(null); dialog.close(); }), open),
+    );
+    dialog.onclose = () => { if (!done) finish(null); dialog.remove(); };
+    document.body.append(dialog);
+    dialog.showModal();
+    input.focus();
+  });
+}
+
 export function openBackupDialog() {
   const dialog = h("dialog", { class: "song-dialog backup-dialog", "aria-label": "Back up this device" });
   const include = h("input", { type: "checkbox", checked: true }) as HTMLInputElement;
+  const encrypt = h("input", { type: "checkbox", checked: false }) as HTMLInputElement;
+  const password = h("input", { type: "password", class: "name-in", placeholder: "Backup password", "aria-label": "Backup password", autocomplete: "new-password" }) as HTMLInputElement;
+  const passwordRow = h("div", { hidden: true },
+    h("div", { class: "song-line" }, h("span", { class: "muted sm" }, "Backup password"), password),
+    h("p", { class: "muted xs" }, "If you lose this password, the backup cannot be opened. No one can recover it."),
+  );
+  encrypt.onchange = () => {
+    passwordRow.hidden = !encrypt.checked;
+    if (encrypt.checked) password.focus();
+  };
   const audioInfo = h("span", { class: "muted xs" }, "Checking local audio...");
   const status = h("p", { role: "status" });
   const go = button("Back up this device", async () => {
-    go.disabled = true;
     status.className = "";
+    const locked = encrypt.checked;
+    const secret = password.value;
+    if (locked && !secret) {
+      status.className = "bad";
+      status.textContent = "Enter a password, or turn off encryption.";
+      password.focus();
+      return;
+    }
+    go.disabled = true;
     const ui = progressDialog("Backing up this device", "Saving the current song...");
     const stage = (start: number, span: number) => (info: ProgressInfo) => {
       const ratio = info.total > 0 ? Math.min(1, Math.max(0, info.done / info.total)) : 0;
@@ -67,19 +124,25 @@ export function openBackupDialog() {
       await keepCurrent("back up this device");
       const { manifest, files } = await captureBackup({ includeAudio: include.checked }, undefined, {
         signal: ui.signal,
-        onProgress: stage(0, 20),
+        onProgress: stage(0, locked ? 15 : 20),
       });
-      const file = await packBackupBlob(manifest, files, {
+      let file = await packBackupBlob(manifest, files, {
         signal: ui.signal,
-        onProgress: stage(20, 80),
+        onProgress: stage(locked ? 15 : 20, locked ? 50 : 80),
       });
+      if (locked) {
+        file = await encryptBackup(file, secret, {
+          signal: ui.signal,
+          onProgress: stage(65, 35),
+        });
+      }
       if (ui.signal.aborted) throw cancelledError();
       ui.update(100, 100, "Finishing backup...");
       ui.close();
       const date = new Date(manifest.createdAt).toISOString().slice(0, 10);
-      download(`openprod-device-${date}${BACKUP_EXTENSION}`, file, "application/zip");
+      download(`openprod-device-${date}${BACKUP_EXTENSION}`, file, locked ? "application/octet-stream" : "application/zip");
       const audioNote = manifest.includesAudio ? count(manifest.audio.length, "audio file") : "no audio";
-      status.textContent = `Backup saved: ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(manifest.deleted.length, "recently deleted song")}, ${count(manifest.tracks.length, "DJ track")}, ${audioNote}, ${formatSize(file.size)}. Keep the file somewhere safe.`;
+      status.textContent = `Backup saved: ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(manifest.deleted.length, "recently deleted song")}, ${count(manifest.tracks.length, "DJ track")}, ${audioNote}, ${formatSize(file.size)}. Keep the file somewhere safe.${locked ? " The file is locked with your password." : ""}`;
       go.textContent = "Back up again";
     } catch (e) {
       ui.close();
@@ -99,6 +162,8 @@ export function openBackupDialog() {
     h("p", { class: "muted sm" }, "One file for your songs and earlier versions, Recently deleted songs and their earlier versions, DJ library, saved patches, generated genres, MIDI mappings, workspaces, themes and other settings."),
     h("label", { class: "backup-check" }, include, h("span", null, "Include DJ audio, recordings and local samples", audioInfo)),
     h("p", { class: "muted xs" }, "Without audio, the backup keeps the DJ library, cues and playlists, but audio files and recordings stay on this device. Waveform caches rebuild when a track loads again."),
+    h("label", { class: "backup-check" }, encrypt, h("span", null, "Encrypt this backup with a password")),
+    passwordRow,
     h("p", { class: "muted xs" }, "Plugin trust and code approvals stay on this device. Plugins and live code wait for your approval after a restore."),
     status,
     h("div", { class: "song-line backup-actions" }, button("Close", () => dialog.close()), go),
@@ -245,13 +310,48 @@ function previewContent(preview: RestorePreview, manifest: BackupManifest) {
 export async function openRestoreBackup() {
   const [file] = await pickFile(`${BACKUP_EXTENSION},.zip`);
   if (!file) return;
+  let source: Blob = file;
+  if (await isEncryptedBackup(file)) {
+    let message = "This backup is encrypted. Enter its password.";
+    let wrong = false;
+    while (true) {
+      const secret = await askBackupPassword(message, wrong);
+      if (secret === null) return;
+      const unlockUi = progressDialog("Restoring backup", "Unlocking backup...");
+      try {
+        source = await decryptBackup(file, secret, {
+          signal: unlockUi.signal,
+          onProgress: (info) => {
+            const ratio = info.total > 0 ? Math.min(1, Math.max(0, info.done / info.total)) : 0;
+            unlockUi.update(ratio * 100, 100, info.label);
+          },
+        });
+        if (unlockUi.signal.aborted) throw cancelledError();
+        unlockUi.close();
+        break;
+      } catch (e) {
+        unlockUi.close();
+        if (isCancelled(e)) {
+          toast(RESTORE_CANCELLED);
+          return;
+        }
+        if (e instanceof BackupPasswordError) {
+          message = e.message;
+          wrong = true;
+          continue;
+        }
+        toastError(e, ERROR_GUIDES.backupRead);
+        return;
+      }
+    }
+  }
   let loaded: BackupFile | undefined;
   let existingData: ExistingDevice | undefined;
   const readUi = progressDialog("Restoring backup", "Reading backup...");
   try {
     await keepCurrent("restore a backup");
     try {
-      loaded = await unpackBackupBlob(file, {
+      loaded = await unpackBackupBlob(source, {
         signal: readUi.signal,
         onProgress: (info) => {
           const ratio = info.total > 0 ? Math.min(1, Math.max(0, info.done / info.total)) : 0;

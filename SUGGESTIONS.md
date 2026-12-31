@@ -244,6 +244,8 @@ Ranked by value. Items marked Done are in the app. The rest are still ideas.
 
 **Done when.** A password-protected backup needs the password to open, and a wrong password shows a clear message.
 
+**Status.** Done. Backup has an optional **Encrypt this backup with a password** choice. It encrypts the zip in memory-safe chunks with the Web Crypto API, using a key made from the password. The dialog warns that a lost password cannot be recovered. Restore asks for the password before reading an encrypted file. A wrong password shows a clear message and lets the user try again. Tests cover password round trips, wrong passwords, cancel and the browser flow.
+
 ### 5.8 Add file fingerprints and a Verify backup action
 
 **Current gap.** Backup checks cover the shape of the data and audio sizes. A damaged file with the same size can pass today.
