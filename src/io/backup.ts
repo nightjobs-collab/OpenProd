@@ -1,5 +1,5 @@
 import { parseProject } from "./songs.ts";
-import { decryptBackup, isEncryptedBackup } from "./backup-crypto.ts";
+import { ENCRYPTED_BACKUP_MAGIC, decryptBackup, isEncryptedBackup } from "./backup-crypto.ts";
 import { throwIfCancelled, yieldToPage, type TaskOptions } from "./task.ts";
 import { readZipDirectory, readZipEntry, unzip, zip, zipStoredEntries, type ZipEntry, type ZipSource } from "./zip.ts";
 import type { DjTrack, Playlist } from "../dj/library.ts";
@@ -419,6 +419,9 @@ function applySongFiles(parsed: unknown, texts: Map<string, string>): void {
 export async function reuseSourceFromBackup(file: BackupBaseInput, name: string, options: TaskOptions = {}): Promise<AudioReuseSource> {
   throwIfCancelled(options.signal);
   const label = stripUnsafe(name).replace(/^\.+|\.+$/g, "").slice(0, 200).trim() || "earlier backup";
+  if (file instanceof Blob ? await isEncryptedBackup(file) : encryptedBackupBytes(file)) {
+    fail("The earlier backup file is encrypted. Choose a backup that is not encrypted.");
+  }
   let manifestBytes: Uint8Array;
   let fpBytes: Uint8Array | undefined;
   let hasEntry: (path: string, size: number) => boolean;
@@ -629,7 +632,9 @@ export function validateBackup(raw: unknown): BackupManifest {
     }
     return entry;
   });
-  if (audio.some((item) => item.reuse) && !base) fail("This backup reuses audio but has no earlier backup details.");
+  const hasReuse = audio.some((item) => item.reuse);
+  if (hasReuse && !base) fail("This backup reuses audio but has no earlier backup details.");
+  if (base && !hasReuse) fail("This backup has earlier backup details but no reused audio.");
 
   const settings: Record<string, string> = {};
   let settingChars = 0;
@@ -694,6 +699,8 @@ async function prepareBackup(
 ): Promise<PreparedBackup> {
   throwIfCancelled(options.signal);
   let checked = validateBackup(manifest);
+  for (const item of checked.audio) delete item.reuse;
+  delete checked.base;
   const total = checked.audio.length;
   const audioData = new Map<string, Uint8Array | Blob>();
   const reuse = options.reuse;
@@ -710,7 +717,6 @@ async function prepareBackup(
     const earlier = reuse?.audio.get(item.key);
     if (reuse && earlier && earlier.type === item.type && earlier.size === item.size && earlier.fingerprint === item.fingerprint) {
       item.reuse = earlier.file;
-      checked.base ??= { name: reuse.name, fingerprint: reuse.fingerprint };
       reused++;
     } else {
       audioData.set(item.key, data);
@@ -720,7 +726,10 @@ async function prepareBackup(
       await yieldToPage();
     }
   }
-  if (reused) checked = validateBackup(checked);
+  if (reused && reuse) {
+    checked.base = { name: reuse.name, fingerprint: reuse.fingerprint };
+    checked = validateBackup(checked);
+  }
   options.onPrepared?.(checked);
 
   const written: PreparedSongFile[] = [];
@@ -850,10 +859,8 @@ async function loadBaseForBlob(loader: UnpackBackupOptions["base"], base: Backup
 }
 
 function encryptedBackupBytes(bytes: Uint8Array): boolean {
-  const magic = "OPENPROD-ENC1\n";
-  if (bytes.length < magic.length) return false;
-  for (let i = 0; i < magic.length; i++) if (bytes[i] !== magic.charCodeAt(i)) return false;
-  return true;
+  if (bytes.length < ENCRYPTED_BACKUP_MAGIC.length) return false;
+  return ENCRYPTED_BACKUP_MAGIC.every((byte, i) => bytes[i] === byte);
 }
 
 async function loadBaseForBytes(loader: UnpackBackupOptions["base"], base: BackupBase, options: TaskOptions): Promise<Map<string, Uint8Array>> {
@@ -917,11 +924,7 @@ export async function unpackBackupBlob(file: Blob, options: UnpackBackupOptions 
   }
   applySongFiles(parsed, texts);
   const manifest = validateBackup(parsed);
-  let base: { blob: Blob; directory: Map<string, ZipEntry> } | undefined;
-  if (manifest.audio.some((item) => item.reuse)) {
-    if (!manifest.base) fail("This backup reuses audio but has no earlier backup details.");
-    base = await loadBaseForBlob(options.base, manifest.base, { signal });
-  }
+  const base = manifest.base ? await loadBaseForBlob(options.base, manifest.base, { signal }) : undefined;
   const total = 2 + manifest.audio.length;
   onProgress?.({ done: 1, total, label: "Checking backup details..." });
   const files = new Map<string, Uint8Array | Blob>();
@@ -932,8 +935,9 @@ export async function unpackBackupBlob(file: Blob, options: UnpackBackupOptions 
     let entry: ZipEntry | undefined;
     let source = file;
     if (item.reuse) {
-      entry = base?.directory.get(item.reuse);
-      if (base) source = base.blob;
+      if (!base) fail("This backup is incomplete: an earlier backup file is missing.");
+      entry = base.directory.get(item.reuse);
+      source = base.blob;
     } else {
       entry = entries.get(item.file);
     }
@@ -992,11 +996,7 @@ export async function unpackBackup(bytes: Uint8Array, options: UnpackBackupOptio
   }
   applySongFiles(parsed, texts);
   const manifest = validateBackup(parsed);
-  let baseEntries: Map<string, Uint8Array> | undefined;
-  if (manifest.audio.some((item) => item.reuse)) {
-    if (!manifest.base) fail("This backup reuses audio but has no earlier backup details.");
-    baseEntries = await loadBaseForBytes(options.base, manifest.base, { signal: options.signal });
-  }
+  const baseEntries = manifest.base ? await loadBaseForBytes(options.base, manifest.base, { signal: options.signal }) : undefined;
   const files = new Map<string, Uint8Array | Blob>();
   let checkedAudio = 0;
   for (const item of manifest.audio) {

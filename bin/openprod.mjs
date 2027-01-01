@@ -393,7 +393,6 @@ function backupManifest(entries, checkFiles = true, baseFile = undefined) {
     }
   }
   let baseEntries;
-  let baseChecked = false;
   const getBase = () => {
     if (!manifest.base) throw new Error("This backup reuses audio but has no earlier backup details.");
     if (!baseEntries) {
@@ -404,14 +403,11 @@ function backupManifest(entries, checkFiles = true, baseFile = undefined) {
         throw new Error("The earlier backup file is encrypted. Choose a backup that is not encrypted.");
       }
       baseEntries = readZipEntries(buf);
-    }
-    if (!baseChecked) {
       const baseManifestBytes = baseEntries.get("backup.json");
       if (!baseManifestBytes) throw new Error("This is not an OpenProd backup file.");
       if (shortFingerprint(baseManifestBytes) !== manifest.base.fingerprint) {
         throw new Error("This backup uses audio from an earlier backup that does not match. Choose the right earlier backup file.");
       }
-      baseChecked = true;
     }
     return baseEntries;
   };
@@ -433,12 +429,14 @@ function backupManifest(entries, checkFiles = true, baseFile = undefined) {
       if (item && Array.isArray(item.versions)) for (const version of item.versions) checkSongRef(version);
     }
   }
+  let hasReuse = false;
   for (const item of manifest.audio) {
     if (!item || typeof item !== "object" || typeof item.file !== "string" ||
         !validAudioPath(item.file) || !Number.isInteger(item.size) || item.size < 0) {
       throw new Error("This backup is damaged or incomplete.");
     }
     if (item.reuse !== undefined) {
+      hasReuse = true;
       if (typeof item.reuse !== "string" || !validAudioPath(item.reuse) || !manifest.base) {
         throw new Error("This backup is damaged or incomplete.");
       }
@@ -456,13 +454,14 @@ function backupManifest(entries, checkFiles = true, baseFile = undefined) {
       fingerprints++;
     }
   }
+  if (manifest.base && !hasReuse) throw new Error("This backup has earlier backup details but no reused audio.");
   return { manifest, fingerprints, baseEntries };
 }
 
 function verifyBackup() {
   const file = args[1];
   if (!file || file.startsWith("-")) {
-    console.error("Usage: npx openprod verify <backup.openprod-backup> [--password <password>]");
+    console.error("Usage: npx openprod verify <backup.openprod-backup> [--password <password>] [--base <file>]");
     process.exit(1);
   }
   if (!existsSync(file)) {
@@ -536,7 +535,7 @@ function extractBackup() {
   const file = args[1];
   const folder = args[2];
   if (!file || file.startsWith("-") || !folder || folder.startsWith("-")) {
-    console.error("Usage: npx openprod extract <backup.openprod-backup> <folder> [--password <password>]");
+    console.error("Usage: npx openprod extract <backup.openprod-backup> <folder> [--password <password>] [--base <file>]");
     process.exit(1);
   }
   if (!existsSync(file)) {

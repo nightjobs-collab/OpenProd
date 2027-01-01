@@ -791,6 +791,14 @@ test("a new backup reuses unchanged audio from an earlier backup and writes chan
   assert.match(text("README.txt"), /reused from first\.openprod-backup/);
   assert.equal(prepared.audio.filter((item) => item.reuse).length, 2);
 
+  const full = await packBackup(prepared, nextFiles);
+  const fullEntries = await unzip(full);
+  const fullStored = JSON.parse(new TextDecoder().decode(fullEntries.get("backup.json")));
+  assert.equal(fullStored.base, undefined);
+  assert.equal(fullStored.audio.every((item) => item.reuse === undefined), true);
+  assert.deepEqual([...fullEntries.get("audio/a.wav")], [1, 2, 3]);
+  assert.deepEqual([...fullEntries.get("audio/b.wav")], [4, 5]);
+
   await assert.rejects(() => unpackBackup(bytes), (error) => {
     assert.ok(error instanceof BackupBaseNeededError);
     assert.equal(error.base.name, "first.openprod-backup");
@@ -818,11 +826,14 @@ test("a new backup reuses unchanged audio from an earlier backup and writes chan
 
   const legacyBase = zip({ "backup.json": JSON.stringify(baseManifest), "audio/0001.bin": new Uint8Array([1]) });
   await assert.rejects(() => reuseSourceFromBackup(legacyBase, "old.openprod-backup"), /no fingerprint/);
+  const lockedBase = await encryptBackup(new Blob([baseBytes]), "correct horse", { iterations: 1000, chunkSize: 1024 });
+  await assert.rejects(() => reuseSourceFromBackup(lockedBase, "locked.openprod-backup"), /encrypted/);
   assert.throws(() => validateBackup(manifest({
     includesAudio: true,
     audio: [{ key: "a", type: "audio/wav", size: 1, file: "audio/a.wav", fingerprint: "0123456789abcdef", reuse: "audio/a.wav" }],
   })), /no earlier backup details/);
   assert.throws(() => validateBackup(manifest({ base: { name: "x", fingerprint: "nope" } })), /earlier backup details/);
+  assert.throws(() => validateBackup(manifest({ base: { name: "x", fingerprint: "0123456789abcdef" } })), /no reused audio/);
 });
 
 test("stored song files in backup details must have valid paths and fingerprints", async () => {
