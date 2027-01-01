@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import { demoProject } from "../src/core/project.ts";
 import { zip } from "../src/io/zip.ts";
 import {
-  BACKUP_FORMAT, BACKUP_VERSION, hasRestoreChanges, packBackup, packBackupBlob, restorePreview, restoreRequiredBytes,
-  settingLabel, unpackBackup, unpackBackupBlob, validateBackup,
+  BACKUP_FINGERPRINT_FILE, BACKUP_FORMAT, BACKUP_VERSION, BackupDamagedError, hasRestoreChanges, packBackup,
+  packBackupBlob, restorePreview, restoreRequiredBytes, settingLabel, unpackBackup, unpackBackupBlob,
+  validateBackup, verifyBackup,
 } from "../src/io/backup.ts";
+import { BackupPasswordError, encryptBackup, isEncryptedBackup } from "../src/io/backup-crypto.ts";
+import { unzip } from "../src/io/zip.ts";
 import { readSettingTimes, removeSetting, saveSetting } from "../src/io/local-times.ts";
 import { enoughSpace, freeSpace } from "../src/io/save-health.ts";
 import { isCancelled } from "../src/io/task.ts";
@@ -229,7 +232,7 @@ test("recently deleted songs and their earlier versions travel in a backup", asy
   assert.equal(preview.settings.add.find((item) => item.key === "openprod-view-gone")?.label, "Song view: Gone");
   assert.equal(hasRestoreChanges(preview), true);
 
-  const bytes = packBackup(checked, new Map());
+  const bytes = await packBackup(checked, new Map());
   const loaded = await unpackBackup(bytes);
   assert.deepEqual(loaded.manifest.deleted, [gone]);
   assert.deepEqual(loaded.manifest.deleted[0].versions, [old]);
@@ -479,15 +482,15 @@ test("backup archive carries audio bytes and checks for missing files", async ()
     ["sample:a", new Uint8Array([1, 2, 3])],
     ["track-1", new Uint8Array([4, 5])],
   ]);
-  const bytes = packBackup(m, files);
+  const bytes = await packBackup(m, files);
   const loaded = await unpackBackup(bytes);
   assert.equal(loaded.manifest.songs[0].name, "Song");
   assert.equal(loaded.manifest.audio.length, 2);
   assert.deepEqual([...loaded.files.get("sample:a")], [1, 2, 3]);
   assert.deepEqual([...loaded.files.get("track-1")], [4, 5]);
 
-  assert.throws(() => packBackup(m, new Map()), /missing an audio file/);
-  assert.throws(() => packBackup(m, new Map([
+  await assert.rejects(() => packBackup(m, new Map()), /missing an audio file/);
+  await assert.rejects(() => packBackup(m, new Map([
     ["sample:a", new Uint8Array([1, 2, 3])],
     ["track-1", new Uint8Array([4])],
   ])), /missing an audio file/);
@@ -500,4 +503,105 @@ test("backup archive carries audio bytes and checks for missing files", async ()
   });
   await assert.rejects(() => unpackBackup(short), /audio file is missing/);
   await assert.rejects(() => unpackBackup(new Uint8Array([1, 2, 3])), /not an OpenProd backup/);
+});
+
+test("backups store fingerprints for the details and each audio file and catch same-size damage", async () => {
+  const m = validateBackup(manifest({
+    includesAudio: true,
+    songs: [song("s1", "Song", 10)],
+    audio: [
+      { key: "sample:a", type: "audio/wav", size: 3, file: "audio/0001.bin" },
+      { key: "sample:b", type: "audio/wav", size: 2, file: "audio/0002.bin" },
+    ],
+  }));
+  const files = new Map([
+    ["sample:a", new Uint8Array([1, 2, 3])],
+    ["sample:b", new Uint8Array([4, 5])],
+  ]);
+  const bytes = await packBackup(m, files);
+  const entries = await unzip(bytes);
+  assert.match(new TextDecoder().decode(entries.get(BACKUP_FINGERPRINT_FILE)), /^[0-9a-f]{16}$/);
+  const stored = JSON.parse(new TextDecoder().decode(entries.get("backup.json")));
+  for (const item of stored.audio) assert.match(item.fingerprint, /^[0-9a-f]{16}$/);
+
+  const result = await verifyBackup(new Blob([bytes]));
+  assert.equal(result.encrypted, false);
+  assert.equal(result.songs, 1);
+  assert.equal(result.audioFiles, 2);
+  assert.equal(result.audioBytes, 5);
+  assert.equal(result.fingerprints, 3);
+  assert.equal(result.manifestFingerprint, true);
+  const loaded = await unpackBackup(bytes);
+  assert.deepEqual(loaded.verification, { manifest: true, audio: 2 });
+
+  const changedAudio = new Map(entries);
+  changedAudio.set("audio/0002.bin", new Uint8Array([4, 6]));
+  const damagedAudio = zip(Object.fromEntries(changedAudio));
+  await assert.rejects(() => verifyBackup(new Blob([damagedAudio])), (error) => {
+    assert.ok(error instanceof BackupDamagedError);
+    assert.match(error.message, /damaged/);
+    assert.match(error.message, /audio file/);
+    return true;
+  });
+  await assert.rejects(() => unpackBackup(damagedAudio), /damaged/);
+  await assert.rejects(() => unpackBackupBlob(new Blob([damagedAudio])), /damaged/);
+
+  const changedDetails = new Map(entries);
+  const edited = JSON.parse(new TextDecoder().decode(changedDetails.get("backup.json")));
+  edited.songs[0].name = "Other";
+  changedDetails.set("backup.json", new TextEncoder().encode(JSON.stringify(edited)));
+  const damagedDetails = zip(Object.fromEntries(changedDetails));
+  await assert.rejects(() => verifyBackup(new Blob([damagedDetails])), (error) => {
+    assert.ok(error instanceof BackupDamagedError);
+    assert.match(error.message, /damaged/);
+    assert.match(error.message, /details/);
+    return true;
+  });
+
+  assert.throws(() => validateBackup(manifest({
+    includesAudio: true,
+    audio: [{ key: "sample:a", type: "audio/wav", size: 3, file: "audio/0001.bin", fingerprint: "nope" }],
+  })), /invalid fingerprint/);
+});
+
+test("backups without fingerprints still open and verify", async () => {
+  const m = validateBackup(manifest({
+    includesAudio: true,
+    songs: [song("s1", "Song", 10)],
+    audio: [{ key: "sample:a", type: "audio/wav", size: 3, file: "audio/0001.bin" }],
+  }));
+  const legacy = zip({ "backup.json": JSON.stringify(m), "audio/0001.bin": new Uint8Array([1, 2, 3]) });
+  const loaded = await unpackBackup(legacy);
+  assert.equal(loaded.files.size, 1);
+  assert.deepEqual(loaded.verification, { manifest: false, audio: 0 });
+  const result = await verifyBackup(new Blob([legacy]));
+  assert.equal(result.songs, 1);
+  assert.equal(result.audioFiles, 1);
+  assert.equal(result.fingerprints, 0);
+  assert.equal(result.manifestFingerprint, false);
+});
+
+test("verifyBackup unlocks an encrypted backup with its password", async () => {
+  const m = validateBackup(manifest({
+    includesAudio: true,
+    songs: [song("s1", "Song", 10)],
+    audio: [{ key: "sample:a", type: "audio/wav", size: 3, file: "audio/0001.bin" }],
+  }));
+  const packed = await packBackupBlob(m, new Map([["sample:a", new Blob([new Uint8Array([1, 2, 3])])]]));
+  const locked = await encryptBackup(packed, "correct horse", { iterations: 1000, chunkSize: 1024 });
+  assert.equal(await isEncryptedBackup(locked), true);
+  const result = await verifyBackup(locked, { password: "correct horse" });
+  assert.equal(result.encrypted, true);
+  assert.equal(result.audioFiles, 1);
+  assert.equal(result.fingerprints, 2);
+  await assert.rejects(() => verifyBackup(locked, { password: "wrong horse" }), (error) => {
+    assert.ok(error instanceof BackupPasswordError);
+    assert.match(error.message, /password is wrong/);
+    return true;
+  });
+  await assert.rejects(() => verifyBackup(locked), /encrypted/);
+  const abort = new AbortController();
+  abort.abort();
+  await assert.rejects(() => verifyBackup(locked, { password: "correct horse", signal: abort.signal }),
+    (error) => { assert.equal(isCancelled(error), true); return true; });
 });

@@ -193,7 +193,7 @@ test("restore keeps newer local copies in every section unless the user ticks th
       "openprod-join-far": "1",
     },
   }));
-  const bytes = packBackup(backup, new Map([["sample:local-gen", new Uint8Array(Buffer.from("backup-audio"))]]));
+  const bytes = await packBackup(backup, new Map([["sample:local-gen", new Uint8Array(Buffer.from("backup-audio"))]]));
 
   const openRestore = async () => {
     await click("Songs");

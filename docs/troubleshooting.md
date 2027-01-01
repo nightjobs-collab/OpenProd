@@ -134,7 +134,12 @@ OPENPROD_CHROME="/path/to/chrome" npx openprod render night-drive
 - Each restore saves a local restore point first. If a restore fails, OpenProd puts the device back as it was. If there is no room for the restore point, the restore does not start. Free some space and try again.
 - If a backup or restore takes a long time, a progress dialog shows each step. Choose **Cancel** to stop it. A cancelled backup downloads nothing. A cancelled restore puts the device back as it was.
 - If restore says there is not enough free space, free some space and try again. The restore does not start and the device is unchanged.
+- Scheduled backups need a browser that can write to a folder, such as Chrome or Edge. Other browsers show a message and keep **Back up this device** for downloads.
+- If a scheduled backup does not run, open **Scheduled backups** and choose **Allow folder** or **Choose folder** again. The browser may need your permission after a restart, or the folder may have moved.
+- The **Last backup** line in **Songs** shows the last backup date and the work changed since then. If it warns that the backup is due, open **Scheduled backups** and check the folder, or choose **Back up this device**.
+- The folder keeps the last 3 scheduled copies. Open the folder to find older copies by their date and time in the file name.
 - An encrypted backup asks for its password when you pick the file. If the password is wrong, OpenProd says so and lets you try again. A lost password cannot be recovered, including by OpenProd.
+- If a backup says it is damaged, a fingerprint in the file does not match its contents. Use **Verify backup** to check a backup before a restore. Make a new backup from the device that has the original files.
 - If the message says a restore could not finish, free some space and reload the page. OpenProd finishes putting the device back on the next start.
 - To undo a completed restore, choose **Undo restore** in the folder menu or **Songs**. It puts back the items changed by the last restore and removes items the restore added. Save or export other work first.
 

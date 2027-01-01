@@ -133,7 +133,7 @@ test("device restore is all-or-nothing and Undo restore puts the earlier work ba
       ],
       settings: { "openprod-export-format": "flac24" },
     }));
-    const bytes = packBackup(backup, new Map([
+    const bytes = await packBackup(backup, new Map([
       ["track-1", new Uint8Array([9, 9])],
       ["sample:boom", new Uint8Array([1, 2, 3, 4])],
     ]));
@@ -185,7 +185,7 @@ test("device restore is all-or-nothing and Undo restore puts the earlier work ba
       playlists: [{ id: "pl-backup", name: "Backup List", tracks: [] }],
       settings: { "openprod-export-format": "flac24" },
     }));
-    const bytes = packBackup(backup, new Map());
+    const bytes = await packBackup(backup, new Map());
     await run.page.getByTitle("Close library").click();
     await run.click("Songs");
     const dialog = await restoreDialog(run.page, bytes);
@@ -232,7 +232,7 @@ test("device restore is all-or-nothing and Undo restore puts the earlier work ba
       songs: [song(run.localId, "Backup replacement", 100)],
       settings: { "openprod-export-format": "flac24" },
     }));
-    const bytes = packBackup(backup, new Map());
+    const bytes = await packBackup(backup, new Map());
     await run.page.getByTitle("Close library").click();
     await run.page.evaluate(() => {
       const original = IDBObjectStore.prototype.put;

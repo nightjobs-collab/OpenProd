@@ -178,7 +178,7 @@ test("restore shows progress, cancels with rollback, and checks free space befor
     active: "backup-song",
     audio,
   }));
-  const bytes = packBackup(backup, files);
+  const bytes = await packBackup(backup, files);
   const before = await (async () => {
     await page.goto(server.resolvedUrls.local[0]);
     await boot();

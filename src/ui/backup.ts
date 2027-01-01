@@ -1,10 +1,12 @@
 import { saved } from "../io/songs.ts";
 import { enoughSpace, formatSize } from "../io/save-health.ts";
 import {
-  BACKUP_EXTENSION, hasRestoreChanges, packBackupBlob, restorePreview, restoreRequiredBytes, unpackBackupBlob,
-  type BackupAudio, type BackupFile, type BackupManifest, type ExistingDevice, type RestorePreview,
+  BACKUP_EXTENSION, BackupDamagedError, hasRestoreChanges, packBackupBlob, restorePreview, restoreRequiredBytes,
+  unpackBackupBlob, verifyBackup, type BackupAudio, type BackupFile, type BackupManifest, type ExistingDevice,
+  type RestorePreview,
 } from "../io/backup.ts";
 import { BackupPasswordError, decryptBackup, encryptBackup, isEncryptedBackup } from "../io/backup-crypto.ts";
+import { markBackupDone, readScheduleState, writeScheduleState } from "../io/backup-schedule.ts";
 import { applyBackup, audioStats, captureBackup, deviceFreeSpace, existingDevice, restorePointInfo, undoRestore } from "../io/device-backup.ts";
 import { ERROR_GUIDES, UserError } from "../io/error-guidance.ts";
 import { cancelledError, isCancelled } from "../io/portable.ts";
@@ -15,6 +17,7 @@ import { progressDialog, type ProgressHandle } from "./progress.ts";
 
 export const BACKUP_CANCELLED = "Backup cancelled. Nothing was downloaded.";
 export const RESTORE_CANCELLED = "Restore cancelled. The device is unchanged.";
+export const VERIFY_CANCELLED = "Verification cancelled. Nothing was changed.";
 
 // Only pending edits need a save before a backup or restore. An unchanged song keeps its old save time,
 // so a newer copy in a backup can still replace an older one on this device.
@@ -51,14 +54,14 @@ export async function undoLastRestore() {
   }
 }
 
-function askBackupPassword(message: string, wrong = false): Promise<string | null> {
+function askBackupPassword(message: string, wrong = false, labels = { title: "Open encrypted backup", action: "Open backup" }): Promise<string | null> {
   return new Promise((resolve) => {
     let done = false;
     const finish = (value: string | null) => { if (done) return; done = true; resolve(value); };
     const input = h("input", { type: "password", class: "name-in", placeholder: "Backup password", "aria-label": "Backup password", autocomplete: "off" }) as HTMLInputElement;
     const messageLine = h("p", { class: wrong ? "bad" : "muted sm", role: wrong ? "alert" : "status" }, message);
-    const dialog = h("dialog", { class: "song-dialog backup-dialog", "aria-label": "Open encrypted backup" });
-    const open = button("Open backup", () => {
+    const dialog = h("dialog", { class: "song-dialog backup-dialog", "aria-label": labels.title });
+    const open = button(labels.action, () => {
       if (!input.value) {
         messageLine.className = "bad";
         messageLine.setAttribute("role", "alert");
@@ -76,7 +79,7 @@ function askBackupPassword(message: string, wrong = false): Promise<string | nul
       }
     });
     dialog.append(
-      h("div", { class: "song-line" }, h("h2", null, "Open encrypted backup"), button(icon("x"), () => { finish(null); dialog.close(); }, { class: "ghost", title: "Close" })),
+      h("div", { class: "song-line" }, h("h2", null, labels.title), button(icon("x"), () => { finish(null); dialog.close(); }, { class: "ghost", title: "Close" })),
       messageLine,
       h("p", { class: "muted xs" }, "This backup is locked with a password. If you lose the password, the backup cannot be opened. No one can recover it."),
       h("div", { class: "song-line" }, h("span", { class: "muted sm" }, "Backup password"), input),
@@ -140,7 +143,9 @@ export function openBackupDialog() {
       ui.update(100, 100, "Finishing backup...");
       ui.close();
       const date = new Date(manifest.createdAt).toISOString().slice(0, 10);
-      download(`openprod-device-${date}${BACKUP_EXTENSION}`, file, locked ? "application/octet-stream" : "application/zip");
+      const fileName = `openprod-device-${date}${BACKUP_EXTENSION}`;
+      download(fileName, file, locked ? "application/octet-stream" : "application/zip");
+      writeScheduleState(markBackupDone(readScheduleState(), manifest.createdAt, file.size, fileName));
       const audioNote = manifest.includesAudio ? count(manifest.audio.length, "audio file") : "no audio";
       status.textContent = `Backup saved: ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(manifest.deleted.length, "recently deleted song")}, ${count(manifest.tracks.length, "DJ track")}, ${audioNote}, ${formatSize(file.size)}. Keep the file somewhere safe.${locked ? " The file is locked with your password." : ""}`;
       go.textContent = "Back up again";
@@ -174,6 +179,59 @@ export function openBackupDialog() {
   dialog.onclose = () => dialog.remove();
   document.body.append(dialog);
   dialog.showModal();
+}
+
+export async function verifyBackupFile() {
+  const [file] = await pickFile(`${BACKUP_EXTENSION},.zip`);
+  if (!file) return;
+  const encrypted = await isEncryptedBackup(file);
+  let password: string | undefined;
+  let message = "This backup is encrypted. Enter its password.";
+  let wrong = false;
+  while (true) {
+    if (encrypted) {
+      const secret = await askBackupPassword(message, wrong, { title: "Verify encrypted backup", action: "Check backup" });
+      if (secret === null) return;
+      password = secret;
+    }
+    const ui = progressDialog("Verify backup", encrypted ? "Unlocking backup..." : "Checking backup...");
+    try {
+      const result = await verifyBackup(file, {
+        password,
+        signal: ui.signal,
+        onProgress: (info) => {
+          const ratio = info.total > 0 ? Math.min(1, Math.max(0, info.done / info.total)) : 0;
+          ui.update(ratio * 100, 100, info.label);
+        },
+      });
+      if (ui.signal.aborted) throw cancelledError();
+      ui.update(100, 100, "Backup checked.");
+      ui.close();
+      const audio = result.audioFiles
+        ? `${count(result.audioFiles, "audio file")} (${formatSize(result.audioBytes)})`
+        : "no audio";
+      const prints = result.fingerprints ? ` ${count(result.fingerprints, "fingerprint")} matched.` : "";
+      toast(`Backup is valid. ${count(result.songs, "song")}, ${count(result.versions, "earlier version")}, ${count(result.deleted, "recently deleted song")}, ${count(result.tracks, "DJ track")}, ${count(result.playlists, "playlist")}, ${audio}.${prints}`);
+      return;
+    } catch (e) {
+      ui.close();
+      if (isCancelled(e)) {
+        toast(VERIFY_CANCELLED);
+        return;
+      }
+      if (encrypted && e instanceof BackupPasswordError) {
+        message = e.message;
+        wrong = true;
+        continue;
+      }
+      if (e instanceof BackupDamagedError) {
+        toastError(new UserError(ERROR_GUIDES.backupDamaged, e), ERROR_GUIDES.backupDamaged);
+        return;
+      }
+      toastError(e, ERROR_GUIDES.backupRead);
+      return;
+    }
+  }
 }
 
 function trackName(t: { artist: string; title: string; file: string; id: string }) {
@@ -360,6 +418,7 @@ export async function openRestoreBackup() {
       });
     } catch (e) {
       if (isCancelled(e)) throw e;
+      if (e instanceof BackupDamagedError) throw new UserError(ERROR_GUIDES.backupDamaged, e);
       throw new UserError(ERROR_GUIDES.backupRead, e);
     }
     if (readUi.signal.aborted) throw cancelledError();

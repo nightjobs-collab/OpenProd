@@ -214,6 +214,8 @@ Ranked by value. Items marked Done are in the app. The rest are still ideas.
 
 **Done when.** A user can set a backup folder and schedule, see the last backup date, and find older copies kept in that folder.
 
+**Status.** Done. **Scheduled backups** in the folder menu and **Songs** let the user choose a folder, choose Off, Every day, Every week or Every month, and choose whether to include audio. OpenProd writes `openprod-scheduled-YYYY-MM-DD-HHMMSSmmm.openprod-backup` files and keeps the last 3 scheduled copies, removing older scheduled copies only. A due scheduled backup runs when the studio opens and while the page stays open, if the browser still allows writes to the folder. The Songs backup health row and the folder menu show the last backup date, and the row says how much work changed since then. Manual backups update the date too. The schedule and folder stay on this device. Tests cover the schedule rules, file names, pruning, changed work counts, the reminder text and the browser flow with a folder, pruning, reload and a due backup.
+
 ### 5.5 Let users restore only the parts they choose
 
 **Current gap.** Restore applies every section in the backup. The user can only choose whether to replace newer songs.
@@ -256,6 +258,8 @@ Ranked by value. Items marked Done are in the app. The rest are still ideas.
 
 **Done when.** A damaged backup is named as damaged before restore starts.
 
+**Status.** Done. Backups now store a short fingerprint for `backup.json` and for each audio file. Restore checks every fingerprint before it shows the preview, so a damaged file is named as damaged before restore starts. **Verify backup** in the folder menu and **Songs**, and `npx openprod verify` on the command line, check a backup without restoring it, including an encrypted backup with its password. Older backups without fingerprints still open. Tests cover matching and damaged files, encrypted backups and the command line.
+
 ### 5.9 Make the backup useful without OpenProd
 
 **Current gap.** Songs, settings and metadata sit in one manifest file. Audio files have numbered names such as `audio/0001.bin`.
@@ -278,4 +282,4 @@ Ranked by value. Items marked Done are in the app. The rest are still ideas.
 
 ## Suggested first change
 
-All items in section 2 to 4 are done. In section 5, item 5.1 is done. The rest of section 5 is the next review list.
+All items in section 2 to 4 are done. In section 5, items 5.1, 5.3, 5.4, 5.7 and 5.8 are done. The rest of section 5 is the next review list.

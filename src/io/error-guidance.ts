@@ -399,6 +399,18 @@ export const ERROR_GUIDES = {
     action: "Choose a backup file exported from OpenProd",
     section: "a-backup-will-not-open-or-restore",
   },
+  backupFolder: {
+    failed: "Could not use the backup folder",
+    cause: "It was not chosen, was moved, is full, or the browser blocked access to it",
+    action: "Free some space, open Scheduled backups and choose the folder again",
+    section: "a-backup-will-not-open-or-restore",
+  },
+  backupDamaged: {
+    failed: "This backup is damaged",
+    cause: "A file in the backup does not match the fingerprint stored with it",
+    action: "Make a new backup from the device that has the original files and try again",
+    section: "a-backup-will-not-open-or-restore",
+  },
   backupNoSpace: {
     failed: "Not enough free space to restore this backup",
     cause: "This restore needs more room than the browser reports as free",

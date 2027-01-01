@@ -38,6 +38,7 @@ import { joinFromLink } from "./ui/together.ts";
 import { installErrorHandlers } from "./ui/errorLog.ts";
 import { installAudioWatch } from "./ui/audioWatch.ts";
 import { installScreenWake } from "./ui/screenWake.ts";
+import { startBackupSchedule } from "./ui/backupSchedule.ts";
 import { installOffline } from "./ui/offline.ts";
 
 function render() {
@@ -125,6 +126,7 @@ async function start() {
       await Promise.all([route === "recovery" ? app.boot({ recovery: true }) : app.boot(), new Promise(r => setTimeout(r, wait))]);
       installAudioWatch();
       installScreenWake();
+      startBackupSchedule();
     } catch (e) {
       setDrop(false);
       intro.classList.remove("dropping");

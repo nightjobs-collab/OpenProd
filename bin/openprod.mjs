@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // OpenProd command line: serve the studio locally, check the setup, or run the OSC bridge.
 import { createServer } from "node:http";
-import { createHash } from "node:crypto";
+import { createDecipheriv, createHash, pbkdf2Sync } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import { inflateRawSync } from "node:zlib";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "dist");
@@ -38,6 +39,8 @@ Usage
       -o <file>                output file (default: <name>.wav)
       --format <f>             wav16, wav24, aiff16, aiff24, flac16, flac24 (default wav24)
       --master <lufs>          also master it to this loudness, for example -14 or -9
+  npx openprod verify <file>   check a device backup and its file fingerprints
+      --password <password>    password for an encrypted backup
   npx openprod mix <a> <b>     DJ mix the end of track a into track b with auto mix, recorded (real time)
       -o <file>                output file (default: mix.wav)
       --bars <n>               length of the blend in bars (default 16)
@@ -208,6 +211,180 @@ function mix() {
   }, { "/__input/0": a, "/__input/1": b });
 }
 
+// ---------- backup verify ----------
+const ENC_MAGIC = Buffer.from("OPENPROD-ENC1\n");
+const FP_CHUNK = 4 * 1024 * 1024;
+const FP_HEX = /^[0-9a-f]{16}$/;
+const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+// Same short fingerprint as src/io/backup.ts: SHA-256 chained over 4 MiB chunks, first 8 bytes in hex.
+function shortFingerprint(buf) {
+  let state = Buffer.alloc(32);
+  const hash = (chunk) => {
+    const h = createHash("sha256");
+    h.update(state);
+    h.update(chunk);
+    state = h.digest();
+  };
+  if (buf.length === 0) hash(Buffer.alloc(0));
+  for (let at = 0; at < buf.length; at += FP_CHUNK) hash(buf.subarray(at, Math.min(buf.length, at + FP_CHUNK)));
+  return state.subarray(0, 8).toString("hex");
+}
+
+function decryptBackupBytes(buf, password) {
+  const damaged = () => { throw new Error("This backup is damaged or incomplete."); };
+  const prefix = ENC_MAGIC.length + 4;
+  if (buf.length < prefix) damaged();
+  const headerLength = buf.readUInt32LE(ENC_MAGIC.length);
+  if (headerLength < 2 || headerLength > 64 * 1024 || prefix + headerLength > buf.length) damaged();
+  const headerBytes = buf.subarray(prefix, prefix + headerLength);
+  let header;
+  try { header = JSON.parse(headerBytes.toString("utf8")); } catch { damaged(); }
+  if (!header || typeof header !== "object" || Array.isArray(header) ||
+      header.format !== "openprod-encrypted-backup" || header.version !== 1 ||
+      header.cipher !== "AES-GCM" || header.kdf !== "PBKDF2-SHA256") damaged();
+  const { iterations, chunkSize, chunks, size, salt, iv } = header;
+  if (!Number.isInteger(iterations) || iterations < 1 || iterations > 5_000_000) damaged();
+  if (!Number.isInteger(chunkSize) || chunkSize < 1 || chunkSize > 64 * 1024 * 1024) damaged();
+  if (!Number.isInteger(chunks) || chunks < 0 || chunks > 1_000_000) damaged();
+  if (!Number.isInteger(size) || size < 0) damaged();
+  if ((size === 0 ? 0 : Math.ceil(size / chunkSize)) !== chunks) damaged();
+  if (typeof salt !== "string" || typeof iv !== "string" || !B64.test(salt) || !B64.test(iv)) damaged();
+  const saltBytes = Buffer.from(salt, "base64");
+  const ivBytes = Buffer.from(iv, "base64");
+  if (saltBytes.length !== 16 || ivBytes.length !== 12) damaged();
+  const key = pbkdf2Sync(Buffer.from(password, "utf8"), saltBytes, iterations, 32, "sha256");
+  const parts = [];
+  let offset = prefix + headerLength;
+  for (let i = 0; i < chunks; i++) {
+    if (offset + 4 > buf.length) damaged();
+    const length = buf.readUInt32LE(offset);
+    offset += 4;
+    if (length < 16 || offset + length > buf.length) damaged();
+    const cipher = buf.subarray(offset, offset + length);
+    offset += length;
+    const nonce = Buffer.from(ivBytes);
+    nonce.writeUInt32BE((nonce.readUInt32BE(8) + i) >>> 0, 8);
+    const aad = Buffer.alloc(headerBytes.length + 4);
+    headerBytes.copy(aad, 0);
+    aad.writeUInt32LE(i, headerBytes.length);
+    try {
+      const decipher = createDecipheriv("aes-256-gcm", key, nonce);
+      decipher.setAAD(aad);
+      decipher.setAuthTag(cipher.subarray(cipher.length - 16));
+      parts.push(Buffer.concat([decipher.update(cipher.subarray(0, cipher.length - 16)), decipher.final()]));
+    } catch {
+      throw new Error("That password is wrong. Check the password and try again.");
+    }
+  }
+  if (offset !== buf.length) damaged();
+  const plain = Buffer.concat(parts);
+  if (plain.length !== size) damaged();
+  return plain;
+}
+
+function readZipEntries(buf) {
+  const bad = () => { throw new Error("This is not an OpenProd backup file."); };
+  if (buf.length < 22) bad();
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= 0; i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) bad();
+  const count = buf.readUInt16LE(eocd + 10);
+  const cdSize = buf.readUInt32LE(eocd + 12);
+  const cdOffset = buf.readUInt32LE(eocd + 16);
+  if (cdOffset + cdSize > buf.length) bad();
+  const entries = new Map();
+  let p = cdOffset;
+  for (let k = 0; k < count; k++) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) bad();
+    const method = buf.readUInt16LE(p + 10);
+    const csize = buf.readUInt32LE(p + 20);
+    const nlen = buf.readUInt16LE(p + 28);
+    const xlen = buf.readUInt16LE(p + 30);
+    const clen = buf.readUInt16LE(p + 32);
+    const local = buf.readUInt32LE(p + 42);
+    if (p + 46 + nlen + xlen + clen > buf.length) bad();
+    const name = buf.subarray(p + 46, p + 46 + nlen).toString("utf8");
+    p += 46 + nlen + xlen + clen;
+    if (local + 30 > buf.length || buf.readUInt32LE(local) !== 0x04034b50) bad();
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    if (start + csize > buf.length) bad();
+    const raw = buf.subarray(start, start + csize);
+    if (method === 0) entries.set(name, raw);
+    else if (method === 8) {
+      try { entries.set(name, inflateRawSync(raw)); } catch { throw new Error("This backup is damaged or incomplete."); }
+    } else throw new Error("This backup uses a zip format that OpenProd cannot read.");
+  }
+  return entries;
+}
+
+function verifyBackup() {
+  const file = args[1];
+  if (!file || file.startsWith("-")) {
+    console.error("Usage: npx openprod verify <backup.openprod-backup> [--password <password>]");
+    process.exit(1);
+  }
+  if (!existsSync(file)) {
+    console.error(`Could not find ${file}. Check the path and try again.`);
+    process.exit(1);
+  }
+  try {
+    let buf = readFileSync(file);
+    let encrypted = false;
+    if (buf.length >= ENC_MAGIC.length && buf.subarray(0, ENC_MAGIC.length).equals(ENC_MAGIC)) {
+      encrypted = true;
+      const password = flag("password", undefined);
+      if (password === undefined || password === true) {
+        console.error("This backup is encrypted. Enter its password with --password.");
+        process.exit(1);
+      }
+      buf = decryptBackupBytes(buf, String(password));
+    }
+    const entries = readZipEntries(buf);
+    const manifestBytes = entries.get("backup.json");
+    if (!manifestBytes) throw new Error("This is not an OpenProd backup file.");
+    const fpBytes = entries.get("backup.fingerprint");
+    let fingerprints = 0;
+    if (fpBytes) {
+      const stored = fpBytes.toString("utf8").trim();
+      if (!FP_HEX.test(stored) || shortFingerprint(manifestBytes) !== stored) {
+        throw new Error("This backup is damaged. Its details do not match their fingerprint.");
+      }
+      fingerprints++;
+    }
+    let manifest;
+    try { manifest = JSON.parse(manifestBytes.toString("utf8")); } catch { throw new Error("This backup is damaged or incomplete."); }
+    if (!manifest || typeof manifest !== "object" || Array.isArray(manifest) || manifest.format !== "openprod-backup") {
+      throw new Error("This is not an OpenProd backup file.");
+    }
+    if (manifest.version !== 1) throw new Error("This backup was made by a different OpenProd version.");
+    if (!Array.isArray(manifest.songs) || !Array.isArray(manifest.versions) || !Array.isArray(manifest.tracks) ||
+        !Array.isArray(manifest.playlists) || !Array.isArray(manifest.audio)) {
+      throw new Error("This backup is damaged or incomplete.");
+    }
+    for (const item of manifest.audio) {
+      if (!item || typeof item !== "object" || typeof item.file !== "string" ||
+          !/^audio\/[0-9]{1,6}\.bin$/.test(item.file) || !Number.isInteger(item.size) || item.size < 0) {
+        throw new Error("This backup is damaged or incomplete.");
+      }
+      const data = entries.get(item.file);
+      if (!data || data.length !== item.size) throw new Error("This backup is incomplete: an audio file is missing.");
+      if (item.fingerprint !== undefined) {
+        if (typeof item.fingerprint !== "string" || !FP_HEX.test(item.fingerprint) || shortFingerprint(data) !== item.fingerprint) {
+          throw new Error("This backup is damaged. An audio file does not match its fingerprint.");
+        }
+        fingerprints++;
+      }
+    }
+    const deleted = Array.isArray(manifest.deleted) ? manifest.deleted.length : 0;
+    const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+    console.log(`The backup is valid. ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(deleted, "recently deleted song")}, ${count(manifest.tracks.length, "DJ track")}, ${count(manifest.playlists.length, "playlist")}, ${count(manifest.audio.length, "audio file")}. ${count(fingerprints, "fingerprint")} matched.${encrypted ? " The file is locked with a password." : ""}`);
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exit(1);
+  }
+}
+
 // ---------- OSC ----------
 function oscString(s) {
   const b = Buffer.from(`${s}\0`);
@@ -338,4 +515,5 @@ else if (cmd === "bridge") bridge();
 else if (cmd === "doctor") doctor();
 else if (cmd === "render") render();
 else if (cmd === "mix") mix();
+else if (cmd === "verify") verifyBackup();
 else { console.error(`Unknown command: ${cmd}\n`); console.log(HELP); process.exit(1); }

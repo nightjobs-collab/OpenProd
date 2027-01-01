@@ -8,7 +8,8 @@ import { elapsed, formatSize, freeSpace } from "../io/save-health.ts";
 import { app } from "./app.ts";
 import { button, h, icon, setErrorText, toast } from "./dom.ts";
 import { EXPORT_CANCELLED, exportProject, openFile } from "./files.ts";
-import { openBackupDialog, openRestoreBackup, undoLastRestore } from "./backup.ts";
+import { openBackupDialog, openRestoreBackup, undoLastRestore, verifyBackupFile } from "./backup.ts";
+import { backupHealthReminder, openScheduleDialog } from "./backupSchedule.ts";
 import { restorePointInfo } from "../io/device-backup.ts";
 import { isBeat } from "./beat.ts";
 
@@ -45,11 +46,12 @@ function songs(rename = false) {
   const message = h("p", { role: "alert" });
   const list = h("div", { class: "song-list" });
   const deletedList = h("div", { class: "deleted-list" });
-  const saveHealth = h("span"), versionHealth = h("span"), spaceHealth = h("span");
+  const saveHealth = h("span"), versionHealth = h("span"), spaceHealth = h("span"), lastBackupHealth = h("span");
   const health = h("div", { class: "backup-health", role: "status", "aria-label": "Backup health" },
     h("span", null, h("b", null, "Last save"), saveHealth),
     h("span", null, h("b", null, "Last version"), versionHealth),
-    h("span", null, h("b", null, "Free space"), spaceHealth));
+    h("span", null, h("b", null, "Free space"), spaceHealth),
+    h("span", null, h("b", null, "Last backup"), lastBackupHealth));
   let lastVersions: Version[] | null = null, versionFailed = false;
   const showSave = () => {
     saveHealth.textContent = saveHealthText();
@@ -83,6 +85,16 @@ function songs(rename = false) {
       if (app.songId !== id) return;
       versionFailed = true;
       showVersions();
+    });
+  };
+  const showLastBackup = () => {
+    void backupHealthReminder().then((info) => {
+      if (!dialog.isConnected) return;
+      lastBackupHealth.textContent = info.text;
+      lastBackupHealth.classList.toggle("warn", info.warn);
+    }, () => {
+      if (!dialog.isConnected) return;
+      lastBackupHealth.textContent = "Could not read the last backup date.";
     });
   };
   const showSpace = () => {
@@ -216,7 +228,9 @@ function songs(rename = false) {
     restorePointHost,
     h("div", { class: "song-line" },
       action("Back up this device", () => { dialog.close(); openBackupDialog(); }),
-      action("Restore from backup", async () => { dialog.close(); await openRestoreBackup(); })));
+      action("Scheduled backups", () => { dialog.close(); openScheduleDialog(); }),
+      action("Restore from backup", async () => { dialog.close(); await openRestoreBackup(); }),
+      action("Verify backup", async () => { dialog.close(); await verifyBackupFile(); })));
   const loadRestorePoint = async () => {
     try {
       const info = await restorePointInfo();
@@ -238,6 +252,7 @@ function songs(rename = false) {
   showSave();
   showVersions();
   showSpace();
+  showLastBackup();
   loadVersions();
   const stopHealth = app.on(() => { showSave(); showVersions(); });
   void navigator.storage?.estimate?.().then((est) => {

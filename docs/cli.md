@@ -1,6 +1,6 @@
 # Command line
 
-The `openprod` command serves the studio, renders songs and mixes without opening a browser window, runs the OSC bridge and checks your setup.
+The `openprod` command serves the studio, renders songs and mixes without opening a browser window, checks device backups, runs the OSC bridge and checks your setup.
 
 ```sh
 npx openprod --help
@@ -49,6 +49,15 @@ Both tracks are analysed, track A plays from a few bars before its end, auto mix
 | `--lead <n>` | Bars of track A before the blend starts (default 8) |
 | `--tail <n>` | Bars of track B after the blend (default 16) |
 | `--format` | As for render |
+
+## Verify a device backup
+
+```sh
+npx openprod verify openprod-device-2026-12-31.openprod-backup
+npx openprod verify locked.openprod-backup --password "your password"
+```
+
+`verify` checks the backup structure and the short fingerprints stored for the details and each audio file. An encrypted backup needs `--password`. It prints what the backup holds and how many fingerprints matched. If a file is damaged, it says so and exits with status 1. It does not restore anything and needs no browser.
 
 ## OSC bridge
 

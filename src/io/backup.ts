@@ -1,4 +1,5 @@
 import { parseProject } from "./songs.ts";
+import { decryptBackup, isEncryptedBackup } from "./backup-crypto.ts";
 import { throwIfCancelled, yieldToPage, type TaskOptions } from "./task.ts";
 import { readZipDirectory, readZipEntry, unzip, zip, zipStoredEntries, type ZipEntry, type ZipSource } from "./zip.ts";
 import type { DjTrack, Playlist } from "../dj/library.ts";
@@ -9,13 +10,65 @@ import type { DeletedSong, DeletedVersion } from "./recently-deleted.ts";
 export const BACKUP_FORMAT = "openprod-backup";
 export const BACKUP_VERSION = 1;
 export const BACKUP_EXTENSION = ".openprod-backup";
+export const BACKUP_FINGERPRINT_FILE = "backup.fingerprint";
+export const FINGERPRINT_LENGTH = 16;
+const FINGERPRINT_CHUNK = 4 * 1024 * 1024;
+const FINGERPRINT_HEX = /^[0-9a-f]{16}$/;
+
+export class BackupDamagedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BackupDamagedError";
+  }
+}
+
+// A short SHA-256 fingerprint over 4 MiB chunks, chained so large audio stays out of memory.
+// The same rule runs in the app and in the command line verify command.
+async function chainChunk(state: Uint8Array, chunk: Uint8Array): Promise<Uint8Array> {
+  const input = new Uint8Array(state.length + chunk.length);
+  input.set(state, 0);
+  input.set(chunk, state.length);
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", input as BufferSource));
+}
+
+function fingerprintHex(state: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < 8; i++) out += state[i].toString(16).padStart(2, "0");
+  return out;
+}
+
+export async function fingerprintBytes(bytes: Uint8Array, options: TaskOptions = {}): Promise<string> {
+  throwIfCancelled(options.signal);
+  let state: Uint8Array = new Uint8Array(32);
+  if (bytes.length === 0) state = await chainChunk(state, new Uint8Array(0));
+  for (let at = 0; at < bytes.length; at += FINGERPRINT_CHUNK) {
+    throwIfCancelled(options.signal);
+    state = await chainChunk(state, bytes.subarray(at, Math.min(bytes.length, at + FINGERPRINT_CHUNK)));
+  }
+  throwIfCancelled(options.signal);
+  return fingerprintHex(state);
+}
+
+export async function fingerprintBlob(blob: Blob, options: TaskOptions = {}): Promise<string> {
+  throwIfCancelled(options.signal);
+  let state: Uint8Array = new Uint8Array(32);
+  if (blob.size === 0) state = await chainChunk(state, new Uint8Array(0));
+  for (let at = 0; at < blob.size; at += FINGERPRINT_CHUNK) {
+    throwIfCancelled(options.signal);
+    const end = Math.min(blob.size, at + FINGERPRINT_CHUNK);
+    const chunk = new Uint8Array(await blob.slice(at, end).arrayBuffer());
+    throwIfCancelled(options.signal);
+    state = await chainChunk(state, chunk);
+  }
+  return fingerprintHex(state);
+}
 
 export type BackupSong = { id: string; name: string; updated: number; manual: boolean; json: string };
 export type BackupVersion = { song: string; at: number; name: string; manual: boolean; json: string };
 export type BackupDeletedVersion = DeletedVersion;
 export type BackupDeletedSong = DeletedSong;
 export type BackupGenerated = { id: string; name: string; updated?: number };
-export type BackupAudio = { key: string; type: string; size: number; file: string };
+export type BackupAudio = { key: string; type: string; size: number; file: string; fingerprint?: string };
 
 export type BackupManifest = {
   format: string;
@@ -35,7 +88,26 @@ export type BackupManifest = {
   settingTimes?: Record<string, number>;
 };
 
-export type BackupFile = { manifest: BackupManifest; files: Map<string, Uint8Array | Blob> };
+export type BackupFile = {
+  manifest: BackupManifest;
+  files: Map<string, Uint8Array | Blob>;
+  verification?: { manifest: boolean; audio: number };
+};
+
+export type BackupVerifyResult = {
+  encrypted: boolean;
+  songs: number;
+  versions: number;
+  deleted: number;
+  tracks: number;
+  playlists: number;
+  audioFiles: number;
+  audioBytes: number;
+  fingerprints: number;
+  manifestFingerprint: boolean;
+};
+
+export type VerifyBackupOptions = TaskOptions & { password?: string };
 
 // Local settings that belong to the user's work and preferences. Plugin trust and held-code approvals are
 // deliberately left out: those are safety approvals and must be given again on another browser.
@@ -279,7 +351,12 @@ export function validateBackup(raw: unknown): BackupManifest {
     if (typeof item.type !== "string" || item.type.length > 200) fail("An audio entry in this backup has an invalid type.");
     const size = finite(item.size, "An audio entry in this backup has no size.");
     if (!Number.isInteger(size)) fail("An audio entry in this backup has an invalid size.");
-    return { key, type: item.type, size, file: item.file };
+    if (item.fingerprint !== undefined && (typeof item.fingerprint !== "string" || !FINGERPRINT_HEX.test(item.fingerprint))) {
+      fail("An audio entry in this backup has an invalid fingerprint.");
+    }
+    const entry: BackupAudio = { key, type: item.type, size, file: item.file };
+    if (typeof item.fingerprint === "string") entry.fingerprint = item.fingerprint;
+    return entry;
   });
 
   const settings: Record<string, string> = {};
@@ -325,28 +402,55 @@ export function validateBackup(raw: unknown): BackupManifest {
   };
 }
 
-export function packBackup(manifest: BackupManifest, files: Map<string, Uint8Array>): Uint8Array {
+async function prepareManifest(
+  manifest: BackupManifest,
+  files: Map<string, Uint8Array | Blob>,
+  options: TaskOptions,
+  report: boolean,
+): Promise<{ manifest: BackupManifest; json: string; fingerprint: string }> {
+  throwIfCancelled(options.signal);
   const checked = validateBackup(manifest);
-  const entries: Record<string, Uint8Array | string> = { "backup.json": JSON.stringify(checked) };
-  for (const item of checked.audio) {
+  const total = checked.audio.length;
+  for (let i = 0; i < total; i++) {
+    throwIfCancelled(options.signal);
+    const item = checked.audio[i];
     const data = files.get(item.key);
-    if (!data || data.length !== item.size) fail("The backup is missing an audio file.");
-    entries[item.file] = data;
+    const size = data instanceof Blob ? data.size : data?.length ?? -1;
+    if (!data || size !== item.size) fail("The backup is missing an audio file.");
+    item.fingerprint = data instanceof Blob
+      ? await fingerprintBlob(data, { signal: options.signal })
+      : await fingerprintBytes(data, { signal: options.signal });
+    if (report) {
+      options.onProgress?.({ done: i, total, label: `Fingerprinting audio file ${i + 1} of ${total}...` });
+      await yieldToPage();
+    }
   }
+  const json = JSON.stringify(checked);
+  const fingerprint = await fingerprintBytes(new TextEncoder().encode(json), { signal: options.signal });
+  return { manifest: checked, json, fingerprint };
+}
+
+export async function packBackup(manifest: BackupManifest, files: Map<string, Uint8Array>): Promise<Uint8Array> {
+  const prepared = await prepareManifest(manifest, files, {}, false);
+  const entries: Record<string, Uint8Array | string> = {
+    "backup.json": prepared.json,
+    [BACKUP_FINGERPRINT_FILE]: prepared.fingerprint,
+  };
+  for (const item of prepared.manifest.audio) entries[item.file] = files.get(item.key)!;
   return zip(entries);
 }
 
 export async function packBackupBlob(manifest: BackupManifest, files: Map<string, Uint8Array | Blob>, options: TaskOptions = {}): Promise<Blob> {
   throwIfCancelled(options.signal);
-  const checked = validateBackup(manifest);
-  const sources: ZipSource[] = [{ name: "backup.json", data: JSON.stringify(checked), label: "Packing backup details..." }];
-  const total = checked.audio.length;
+  const prepared = await prepareManifest(manifest, files, options, true);
+  const sources: ZipSource[] = [
+    { name: "backup.json", data: prepared.json, label: "Packing backup details..." },
+    { name: BACKUP_FINGERPRINT_FILE, data: prepared.fingerprint, label: "Packing backup details..." },
+  ];
+  const total = prepared.manifest.audio.length;
   for (let i = 0; i < total; i++) {
-    const item = checked.audio[i];
-    const data = files.get(item.key);
-    const size = data instanceof Blob ? data.size : data?.length ?? -1;
-    if (!data || size !== item.size) fail("The backup is missing an audio file.");
-    sources.push({ name: item.file, data, label: `Packing audio file ${i + 1} of ${total}...` });
+    const item = prepared.manifest.audio[i];
+    sources.push({ name: item.file, data: files.get(item.key)!, label: `Packing audio file ${i + 1} of ${total}...` });
   }
   return zipStoredEntries(sources, options);
 }
@@ -364,11 +468,20 @@ export async function unpackBackupBlob(file: Blob, options: TaskOptions = {}): P
   const rawEntry = entries.get("backup.json");
   if (!rawEntry) fail("This is not an OpenProd backup file.");
   const rawData = await readZipEntry(file, rawEntry, { signal });
-  const raw = rawData instanceof Blob ? await rawData.text() : new TextDecoder().decode(rawData);
+  const rawBytes = rawData instanceof Blob ? new Uint8Array(await rawData.arrayBuffer()) : rawData;
+  let manifestChecked = false;
+  const fingerprintEntry = entries.get(BACKUP_FINGERPRINT_FILE);
+  if (fingerprintEntry) {
+    const fpData = await readZipEntry(file, fingerprintEntry, { signal });
+    const stored = (fpData instanceof Blob ? await fpData.text() : new TextDecoder().decode(fpData)).trim();
+    const actual = await fingerprintBytes(rawBytes, { signal });
+    if (stored !== actual) throw new BackupDamagedError("This backup is damaged. Its details do not match their fingerprint.");
+    manifestChecked = true;
+  }
   throwIfCancelled(signal);
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(new TextDecoder().decode(rawBytes));
   } catch {
     fail("This backup is damaged or incomplete.");
   }
@@ -376,6 +489,7 @@ export async function unpackBackupBlob(file: Blob, options: TaskOptions = {}): P
   const total = 2 + manifest.audio.length;
   onProgress?.({ done: 1, total, label: "Checking backup details..." });
   const files = new Map<string, Uint8Array | Blob>();
+  let checkedAudio = 0;
   for (let i = 0; i < manifest.audio.length; i++) {
     throwIfCancelled(signal);
     const item = manifest.audio[i];
@@ -384,13 +498,20 @@ export async function unpackBackupBlob(file: Blob, options: TaskOptions = {}): P
     const data = await readZipEntry(file, entry, { signal });
     const size = data instanceof Blob ? data.size : data.length;
     if (size !== item.size) fail("This backup is incomplete: an audio file is missing.");
+    if (item.fingerprint) {
+      const actual = data instanceof Blob
+        ? await fingerprintBlob(data, { signal })
+        : await fingerprintBytes(data, { signal });
+      if (actual !== item.fingerprint) throw new BackupDamagedError("This backup is damaged. An audio file does not match its fingerprint.");
+      checkedAudio++;
+    }
     files.set(item.key, data);
     onProgress?.({ done: 2 + i, total, label: `Checking audio file ${i + 1} of ${manifest.audio.length}...` });
     if ((i + 1) % 8 === 0) await yieldToPage();
   }
   throwIfCancelled(signal);
   onProgress?.({ done: total, total, label: "Backup checked." });
-  return { manifest, files };
+  return { manifest, files, verification: { manifest: manifestChecked, audio: checkedAudio } };
 }
 
 export async function unpackBackup(bytes: Uint8Array): Promise<BackupFile> {
@@ -402,6 +523,13 @@ export async function unpackBackup(bytes: Uint8Array): Promise<BackupFile> {
   }
   const raw = entries.get("backup.json");
   if (!raw) fail("This is not an OpenProd backup file.");
+  let manifestChecked = false;
+  const fingerprintBytesEntry = entries.get(BACKUP_FINGERPRINT_FILE);
+  if (fingerprintBytesEntry) {
+    const stored = new TextDecoder().decode(fingerprintBytesEntry).trim();
+    if (stored !== await fingerprintBytes(raw)) throw new BackupDamagedError("This backup is damaged. Its details do not match their fingerprint.");
+    manifestChecked = true;
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(new TextDecoder().decode(raw));
@@ -410,12 +538,42 @@ export async function unpackBackup(bytes: Uint8Array): Promise<BackupFile> {
   }
   const manifest = validateBackup(parsed);
   const files = new Map<string, Uint8Array | Blob>();
+  let checkedAudio = 0;
   for (const item of manifest.audio) {
     const data = entries.get(item.file);
     if (!data || data.length !== item.size) fail("This backup is incomplete: an audio file is missing.");
+    if (item.fingerprint) {
+      if (await fingerprintBytes(data) !== item.fingerprint) throw new BackupDamagedError("This backup is damaged. An audio file does not match its fingerprint.");
+      checkedAudio++;
+    }
     files.set(item.key, data);
   }
-  return { manifest, files };
+  return { manifest, files, verification: { manifest: manifestChecked, audio: checkedAudio } };
+}
+
+// Checks a backup without writing anything. Encrypted backups unlock with their password first.
+export async function verifyBackup(file: Blob, options: VerifyBackupOptions = {}): Promise<BackupVerifyResult> {
+  throwIfCancelled(options.signal);
+  const encrypted = await isEncryptedBackup(file);
+  let source = file;
+  if (encrypted) {
+    if (!options.password) throw new Error("This backup is encrypted. Enter its password.");
+    source = await decryptBackup(file, options.password, options);
+  }
+  throwIfCancelled(options.signal);
+  const { manifest, verification } = await unpackBackupBlob(source, options);
+  return {
+    encrypted,
+    songs: manifest.songs.length,
+    versions: manifest.versions.length,
+    deleted: manifest.deleted.length,
+    tracks: manifest.tracks.length,
+    playlists: manifest.playlists.length,
+    audioFiles: manifest.audio.length,
+    audioBytes: manifest.audio.reduce((sum, item) => sum + item.size, 0),
+    fingerprints: (verification?.manifest ? 1 : 0) + (verification?.audio ?? 0),
+    manifestFingerprint: verification?.manifest ?? false,
+  };
 }
 
 export type ExistingDevice = {

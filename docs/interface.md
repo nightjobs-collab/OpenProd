@@ -109,7 +109,7 @@ Deleting a song moves it and its earlier versions to **Recently deleted** in the
 
 **Edited** means changes are waiting to be stored. **Autosaved** means the current version is stored locally. **Save** (Ctrl+S) writes it immediately and shows **Saved**. Later edits update the same song. Local storage depends on browser, profile, site address and available space. There is no cloud sync.
 
-Open **Songs** to see the backup health row. It shows when the song was last saved, when its last earlier version was kept, and how much free space remains. If history cannot be written, the row says so, and a banner stays above the studio. Low free space also shows a warning before the next save fails.
+Open **Songs** to see the backup health row. It shows when the song was last saved, when its last earlier version was kept, how much free space remains, and the date of the last backup with the work changed since then. If history cannot be written, the row says so, and a banner stays above the studio. Low free space also shows a warning before the next save fails.
 
 If a save fails, a blocking banner appears above the studio. It stays until a save works. Choose **Export project** to download your song and samples, or **Try again** to retry the save. Free some space or check browser storage if the save keeps failing.
 
@@ -121,7 +121,11 @@ Open the folder menu or **Songs** and choose **Back up this device**. The backup
 
 Tick **Encrypt this backup with a password** to lock the file. Enter a password and keep it somewhere safe. If you lose the password, the backup cannot be opened. No one can recover it, including OpenProd.
 
+Choose **Scheduled backups** in the folder menu or **Songs** to save a copy to a folder on a schedule. Choose a folder, choose Off, Every day, Every week or Every month, and choose whether to include audio. OpenProd keeps the last 3 scheduled copies in the folder and removes older scheduled copies. Scheduled copies are not encrypted. A due backup runs when the studio opens and while the page stays open, if the browser allows writes to the folder. Choose **Back up now** to run one at any time. The **Last backup** line in the Songs dialog shows the last backup date and how much work changed since then. The folder menu shows the date too.
+
 Choose **Restore from backup** and pick an `.openprod-backup` file. An encrypted backup asks for its password before it opens. A wrong password shows a clear message and lets you try again. A preview lists what will be added or replaced: songs, earlier versions, recently deleted songs, DJ tracks, playlists, generated samples, audio files and settings. Restored recently deleted songs come back in Recently deleted with their earlier versions, so you can restore them when you want. If a copy on this device is newer than the copy in the backup, it stays unchanged unless you tick the choice to replace newer items. This covers songs, recently deleted songs, DJ tracks and cues, playlists, generated samples, audio files and settings such as saved patches and themes. Items on this device that are not in the backup stay. If the backup has no audio, existing audio is untouched and the preview says that songs or DJ tracks may need their original files. After the restore the page reloads. Press **Start the studio** to open the restored song.
+
+Every new backup stores a short fingerprint for its details and for each audio file. Restore checks these fingerprints before it shows the preview. If a file is damaged, the restore stops and says that the backup is damaged. Use **Verify backup** in the folder menu or **Songs** to check a backup file without restoring it. An encrypted backup asks for its password first.
 
 Backup and restore show a progress bar with **Cancel**. Cancel stops the task. A cancelled backup downloads nothing. A cancelled restore leaves the device unchanged. Before a restore writes anything, OpenProd checks free space. If there is not enough room, the restore does not start and the preview says why.
 

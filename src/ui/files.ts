@@ -12,7 +12,9 @@ import { clipOf, demoProject, defaultSynth, newClip, newTrack } from "../core/pr
 import { encodeWav } from "../io/wav.ts";
 import { EXPORT_FORMATS, MIME, encodeAudio, extOf } from "../io/audio.ts";
 import { openHistory } from "./history.ts";
-import { openBackupDialog, openRestoreBackup, undoLastRestore } from "./backup.ts";
+import { openBackupDialog, openRestoreBackup, undoLastRestore, verifyBackupFile } from "./backup.ts";
+import { openScheduleDialog } from "./backupSchedule.ts";
+import { lastBackupLabel, readScheduleState } from "../io/backup-schedule.ts";
 import { restorePointInfo } from "../io/device-backup.ts";
 import { audioIn, measureDelay, recPrefs, saveRecPrefs } from "./recording.ts";
 import { exportPref, setExportFormat } from "./master.ts";
@@ -177,7 +179,9 @@ export function fileMenu(): HTMLElement {
     item("Export project", async () => { if (!(await exportProject())) toast(EXPORT_CANCELLED); }, ".openprod with samples"),
     h("div", { class: "glabel" }, "Device backup"),
     item("Back up this device", openBackupDialog, "songs, DJ library, settings"),
+    item("Scheduled backups", openScheduleDialog, lastBackupLabel(readScheduleState())),
     item("Restore from backup", openRestoreBackup, ".openprod-backup with preview"),
+    item("Verify backup", verifyBackupFile, ".openprod-backup check"),
     undoItem,
     h("div", { class: "glabel" }, "Export"),
     h("label", { class: "mi fmt" }, h("span", null, "Audio format"), select(exportPref.format, EXPORT_FORMATS, (v) => setExportFormat(v), "xs")),
