@@ -270,6 +270,8 @@ Ranked by value. Items marked Done are in the app. The rest are still ideas.
 
 **Done when.** A user can open the zip and recover songs and audio without the app, and the command line can inspect a backup.
 
+**Status.** Done. New backups store each song, earlier version and recently deleted song as a normal `.openprod` file under `songs/`, `versions/` and `recently-deleted/`, and add a short `README.txt`. Audio files under `audio/` keep the original DJ track file name and format where known, and local samples keep their names with an extension from their format. Duplicate names get a counter. Song files and audio files store short fingerprints in `backup.json`, and restore checks all of them. The command line adds `npx openprod list` and `npx openprod extract`, and `npx openprod verify` checks the new layout too. Encrypted backups work with `--password`. Older backups still open. Tests cover the readable layout, fingerprints, the browser backup flow and the command line.
+
 ### 5.10 Skip identical audio and reuse unchanged audio in new backups
 
 **Current gap.** The preview marks audio as a replacement whenever the key exists, even when the bytes match. Every new backup carries all audio again.
@@ -282,4 +284,4 @@ Ranked by value. Items marked Done are in the app. The rest are still ideas.
 
 ## Suggested first change
 
-All items in section 2 to 4 are done. In section 5, items 5.1, 5.3, 5.4, 5.7 and 5.8 are done. The rest of section 5 is the next review list.
+All items in section 2 to 4 are done. In section 5, items 5.1, 5.3, 5.4, 5.7, 5.8 and 5.9 are done. The rest of section 5 is the next review list.

@@ -50,14 +50,16 @@ Both tracks are analysed, track A plays from a few bars before its end, auto mix
 | `--tail <n>` | Bars of track B after the blend (default 16) |
 | `--format` | As for render |
 
-## Verify a device backup
+## List, verify and extract a device backup
 
 ```sh
+npx openprod list openprod-device-2026-12-31.openprod-backup
 npx openprod verify openprod-device-2026-12-31.openprod-backup
+npx openprod extract openprod-device-2026-12-31.openprod-backup recovered
 npx openprod verify locked.openprod-backup --password "your password"
 ```
 
-`verify` checks the backup structure and the short fingerprints stored for the details and each audio file. An encrypted backup needs `--password`. It prints what the backup holds and how many fingerprints matched. If a file is damaged, it says so and exits with status 1. It does not restore anything and needs no browser.
+`list` shows the backup date, songs, earlier versions, recently deleted songs, DJ tracks, playlists and audio files with their paths in the zip. `verify` checks the backup structure and the short fingerprints stored for the details, each `.openprod` song file and each audio file. `extract` verifies the backup first, then writes its files into the folder you give it. The folder gets `README.txt`, `backup.json`, the `.openprod` song files with readable names, and the audio files in their original names and formats where possible. An encrypted backup needs `--password` for all three commands. If a file is damaged or missing, the command says so, writes nothing and exits with status 1. These commands need no browser.
 
 ## OSC bridge
 

@@ -91,8 +91,15 @@ export type BackupManifest = {
 export type BackupFile = {
   manifest: BackupManifest;
   files: Map<string, Uint8Array | Blob>;
-  verification?: { manifest: boolean; audio: number };
+  verification?: { manifest: boolean; songFiles: number; audio: number };
 };
+
+// How new backups store songs in backup.json: each entry points at a normal .openprod file and carries its fingerprint.
+type StoredSong = Omit<BackupSong, "json"> & { file: string; fingerprint: string };
+type StoredVersion = Omit<BackupVersion, "json"> & { file: string; fingerprint: string };
+type StoredDeletedVersion = Omit<DeletedVersion, "json"> & { file: string; fingerprint: string };
+type StoredDeletedSong = Omit<DeletedSong, "json" | "versions"> & { file: string; fingerprint: string; versions: StoredDeletedVersion[] };
+type StoredSongRef = { file: string; fingerprint: string; label: string };
 
 export type BackupVerifyResult = {
   encrypted: boolean;
@@ -214,6 +221,179 @@ function projectJson(x: unknown): string {
     fail("A song in this backup cannot be read.");
   }
   return x;
+}
+
+function validAudioPath(path: string): boolean {
+  if (path.length > 400 || path.includes("\\") || /[\u0000-\u001f\u007f]/.test(path)) return false;
+  const parts = path.split("/");
+  if (parts.length !== 2 || parts[0] !== "audio") return false;
+  const name = parts[1];
+  return name.length > 0 && name.length <= 300 && !name.startsWith(".") && /^[^/]+\.[A-Za-z0-9]{1,10}$/.test(name);
+}
+
+function validSongPath(path: string): boolean {
+  if (path.length > 500 || path.includes("\\") || /[\u0000-\u001f\u007f]/.test(path)) return false;
+  if (!/^(songs|versions|recently-deleted)\//.test(path) || !path.endsWith(".openprod")) return false;
+  const parts = path.split("/");
+  if (parts.length < 2 || parts.length > 4) return false;
+  return parts.every((part) => part.length > 0 && part.length <= 120 && !part.startsWith("."));
+}
+
+const AUDIO_MIME_EXT: Record<string, string> = {
+  "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/wave": "wav",
+  "audio/flac": "flac", "audio/x-flac": "flac", "audio/ogg": "ogg", "audio/opus": "opus", "audio/webm": "webm",
+  "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac", "audio/aiff": "aiff", "audio/x-aiff": "aiff",
+  "audio/caf": "caf",
+};
+const AUDIO_EXT = new Set(["wav", "mp3", "flac", "aiff", "aif", "ogg", "opus", "m4a", "aac", "webm", "caf", "mp4"]);
+
+export type AudioNameContext = {
+  tracks: { id: string; file?: string; title?: string; artist?: string }[];
+  generated: { id: string; name: string }[];
+  settings: Record<string, string>;
+};
+
+function stripUnsafe(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function safeStem(name: string, fallback = "file"): string {
+  let stem = stripUnsafe(name).replace(/^\.+/, "").replace(/[. ]+$/g, "").replace(/\.{2,}/g, ".").trim();
+  if (stem.length > 80) stem = stem.slice(0, 80).trim();
+  return stem || fallback;
+}
+
+function splitExt(name: string): { stem: string; ext: string } {
+  const clean = stripUnsafe(name);
+  const match = /^(.*)\.([A-Za-z0-9]{1,8})$/.exec(clean);
+  if (match && match[1].trim()) return { stem: match[1].trim(), ext: match[2] };
+  return { stem: clean, ext: "" };
+}
+
+function mimeExtension(type: string): string {
+  const base = type.split(";")[0].trim().toLowerCase();
+  if (AUDIO_MIME_EXT[base]) return AUDIO_MIME_EXT[base];
+  if (base.startsWith("audio/")) {
+    const sub = base.slice(6).replace(/^x-/, "");
+    if (/^[a-z0-9]{1,8}$/.test(sub)) return sub === "mpeg" ? "mp3" : sub;
+  }
+  return "bin";
+}
+
+function namedAudio(name: string, type: string, fallback: string): string {
+  const ext = mimeExtension(type);
+  const parts = splitExt(name);
+  if (parts.ext && AUDIO_EXT.has(parts.ext.toLowerCase())) {
+    return `${safeStem(parts.stem, fallback)}.${parts.ext}`;
+  }
+  return `${safeStem(name, fallback)}.${ext}`;
+}
+
+// Keeps original names and formats where the backup knows them. Duplicate names get a counter so no file is lost.
+export function audioFilePlanner(context: AudioNameContext): (key: string, type: string) => string {
+  const tracks = new Map(context.tracks.map((track) => [track.id, track]));
+  const generated = new Map(context.generated.map((item) => [item.id, item]));
+  const users = new Map<string, string>();
+  try {
+    const list = JSON.parse(context.settings["openprod-user-samples"] ?? "[]") as unknown;
+    if (Array.isArray(list)) {
+      for (const item of list) {
+        if (!isRecord(item) || typeof item.name !== "string") continue;
+        if (typeof item.sample === "string") users.set(item.sample, item.name);
+        if (typeof item.id === "string") users.set(item.id, item.name);
+      }
+    }
+  } catch { /* a damaged setting is skipped here and checked elsewhere */ }
+  const used = new Set<string>();
+  const claim = (path: string): string => {
+    let out = path;
+    let n = 2;
+    while (used.has(out.toLowerCase())) {
+      const dot = path.lastIndexOf(".");
+      out = dot > path.lastIndexOf("/") ? `${path.slice(0, dot)} (${n})${path.slice(dot)}` : `${path} (${n})`;
+      n++;
+    }
+    used.add(out.toLowerCase());
+    return out;
+  };
+  return (key, type) => {
+    const track = tracks.get(key);
+    if (track && typeof track.file === "string") {
+      const parts = splitExt(track.file);
+      const ext = parts.ext || mimeExtension(type);
+      return claim(`audio/${safeStem(parts.stem, safeStem(track.title ?? track.id, "track"))}.${ext}`);
+    }
+    if (key.startsWith("sample:")) {
+      const id = key.slice(7);
+      const item = generated.get(id);
+      if (item) return claim(`audio/${namedAudio(item.name, type, "sample")}`);
+      const userName = users.get(id);
+      if (userName) return claim(`audio/${namedAudio(userName, type, "sample")}`);
+      return claim(`audio/${namedAudio(id.replace(/^u:/, ""), type, "sample")}`);
+    }
+    return claim(`audio/${namedAudio(key, type, "audio")}`);
+  };
+}
+
+function backupReadme(manifest: BackupManifest): string {
+  return [
+    "OpenProd device backup",
+    `Created ${new Date(manifest.createdAt).toISOString()}`,
+    "",
+    "This zip holds a copy of OpenProd work.",
+    "backup.json holds details for Restore from backup. Do not edit it.",
+    "backup.fingerprint holds the fingerprint of backup.json.",
+    "songs/ holds each song as a normal .openprod file. Open one with the Open action or read it as JSON.",
+    "versions/ holds earlier versions of songs as .openprod files.",
+    "recently-deleted/ holds songs in Recently deleted and their earlier versions as .openprod files.",
+    "audio/ holds DJ tracks, recordings and local samples in their original names and formats where possible.",
+    "Short fingerprints for the .openprod files and audio files are stored in backup.json.",
+    "To check this file, run: npx openprod verify <file>",
+    "To list or extract files without OpenProd, run: npx openprod list <file> and npx openprod extract <file> <folder>",
+    "",
+  ].join("\n");
+}
+
+function storedSongRefs(raw: unknown): StoredSongRef[] {
+  const refs: StoredSongRef[] = [];
+  const seen = new Set<string>();
+  const add = (item: unknown, label: string) => {
+    if (!isRecord(item) || item.file === undefined) return;
+    const article = /^[aeiou]/i.test(label) ? "An" : "A";
+    if (typeof item.file !== "string" || !validSongPath(item.file)) fail(`${article} ${label} in this backup has an invalid file name.`);
+    if (typeof item.fingerprint !== "string" || !FINGERPRINT_HEX.test(item.fingerprint)) fail(`${article} ${label} in this backup has an invalid fingerprint.`);
+    if (seen.has(item.file)) fail("This backup has duplicate files.");
+    seen.add(item.file);
+    refs.push({ file: item.file, fingerprint: item.fingerprint, label });
+  };
+  if (!isRecord(raw)) return refs;
+  if (Array.isArray(raw.songs)) for (const item of raw.songs) add(item, "song");
+  if (Array.isArray(raw.versions)) for (const item of raw.versions) add(item, "earlier version");
+  if (Array.isArray(raw.deleted)) {
+    for (const item of raw.deleted) {
+      add(item, "recently deleted song");
+      if (isRecord(item) && Array.isArray(item.versions)) for (const version of item.versions) add(version, "earlier version");
+    }
+  }
+  return refs;
+}
+
+function applySongFiles(parsed: unknown, texts: Map<string, string>): void {
+  if (!isRecord(parsed)) return;
+  const fill = (item: unknown) => {
+    if (!isRecord(item) || item.file === undefined) return;
+    const text = texts.get(item.file as string);
+    if (text === undefined) fail("This backup is incomplete: a song file is missing.");
+    item.json = text;
+  };
+  if (Array.isArray(parsed.songs)) for (const item of parsed.songs) fill(item);
+  if (Array.isArray(parsed.versions)) for (const item of parsed.versions) fill(item);
+  if (Array.isArray(parsed.deleted)) {
+    for (const item of parsed.deleted) {
+      fill(item);
+      if (isRecord(item) && Array.isArray(item.versions)) for (const version of item.versions) fill(version);
+    }
+  }
 }
 
 // Checks every field the app will write back. Unknown settings are dropped, never restored.
@@ -345,7 +525,7 @@ export function validateBackup(raw: unknown): BackupManifest {
     const key = text(item.key, "An audio entry in this backup has no key.", 2000);
     if (audioKeys.has(key)) fail("This backup has duplicate audio files.");
     audioKeys.add(key);
-    if (typeof item.file !== "string" || !/^audio\/[0-9]{1,6}\.bin$/.test(item.file)) fail("An audio entry in this backup has an invalid file name.");
+    if (typeof item.file !== "string" || !validAudioPath(item.file)) fail("An audio entry in this backup has an invalid file name.");
     if (audioFiles.has(item.file)) fail("This backup has duplicate audio files.");
     audioFiles.add(item.file);
     if (typeof item.type !== "string" || item.type.length > 200) fail("An audio entry in this backup has an invalid type.");
@@ -402,15 +582,27 @@ export function validateBackup(raw: unknown): BackupManifest {
   };
 }
 
-async function prepareManifest(
+type PreparedSongFile = { name: string; data: string };
+type PreparedAudioFile = { name: string; key: string; data: Uint8Array | Blob };
+type PreparedBackup = {
+  manifest: BackupManifest;
+  json: string;
+  fingerprint: string;
+  readme: string;
+  songs: PreparedSongFile[];
+  audio: PreparedAudioFile[];
+};
+
+async function prepareBackup(
   manifest: BackupManifest,
   files: Map<string, Uint8Array | Blob>,
   options: TaskOptions,
   report: boolean,
-): Promise<{ manifest: BackupManifest; json: string; fingerprint: string }> {
+): Promise<PreparedBackup> {
   throwIfCancelled(options.signal);
   const checked = validateBackup(manifest);
   const total = checked.audio.length;
+  const audioData = new Map<string, Uint8Array | Blob>();
   for (let i = 0; i < total; i++) {
     throwIfCancelled(options.signal);
     const item = checked.audio[i];
@@ -420,37 +612,117 @@ async function prepareManifest(
     item.fingerprint = data instanceof Blob
       ? await fingerprintBlob(data, { signal: options.signal })
       : await fingerprintBytes(data, { signal: options.signal });
+    audioData.set(item.key, data);
     if (report) {
       options.onProgress?.({ done: i, total, label: `Fingerprinting audio file ${i + 1} of ${total}...` });
       await yieldToPage();
     }
   }
-  const json = JSON.stringify(checked);
-  const fingerprint = await fingerprintBytes(new TextEncoder().encode(json), { signal: options.signal });
-  return { manifest: checked, json, fingerprint };
+
+  const written: PreparedSongFile[] = [];
+  const used = new Set<string>();
+  const claimPath = (path: string): string => {
+    let out = path;
+    let n = 2;
+    while (used.has(out.toLowerCase())) {
+      const dot = path.lastIndexOf(".");
+      out = dot > path.lastIndexOf("/") ? `${path.slice(0, dot)} (${n})${path.slice(dot)}` : `${path} (${n})`;
+      n++;
+    }
+    used.add(out.toLowerCase());
+    return out;
+  };
+  const encoder = new TextEncoder();
+  const addSongFile = async (dir: string, stem: string, json: string) => {
+    const file = claimPath(`${dir}/${stem}.openprod`);
+    throwIfCancelled(options.signal);
+    const fingerprint = await fingerprintBytes(encoder.encode(json), { signal: options.signal });
+    written.push({ name: file, data: json });
+    return { file, fingerprint, stem: file.slice(dir.length + 1, - ".openprod".length) };
+  };
+
+  const songStems = new Map<string, string>();
+  const storedSongs: StoredSong[] = [];
+  for (const song of checked.songs) {
+    const stem = safeStem(song.name, safeStem(song.id, "song"));
+    const stored = await addSongFile("songs", stem, song.json);
+    songStems.set(song.id, stored.stem);
+    storedSongs.push({ id: song.id, name: song.name, updated: song.updated, manual: song.manual, file: stored.file, fingerprint: stored.fingerprint });
+  }
+
+  const storedVersions: StoredVersion[] = [];
+  for (const version of checked.versions) {
+    const dir = `versions/${songStems.get(version.song) ?? safeStem(version.song, "song")}`;
+    const stored = await addSongFile(dir, `${version.at}-${safeStem(version.name, "version")}`, version.json);
+    storedVersions.push({ song: version.song, at: version.at, name: version.name, manual: version.manual, file: stored.file, fingerprint: stored.fingerprint });
+  }
+
+  const storedDeleted: StoredDeletedSong[] = [];
+  for (const item of checked.deleted) {
+    const main = await addSongFile("recently-deleted", safeStem(item.name, safeStem(item.id, "song")), item.json);
+    const versions: StoredDeletedVersion[] = [];
+    for (const version of item.versions) {
+      const dir = `recently-deleted/versions/${main.stem}`;
+      const stored = await addSongFile(dir, `${version.at}-${safeStem(version.name, "version")}`, version.json);
+      versions.push({ at: version.at, name: version.name, manual: version.manual, file: stored.file, fingerprint: stored.fingerprint });
+    }
+    storedDeleted.push({
+      id: item.id, name: item.name, updated: item.updated, manual: item.manual, deletedAt: item.deletedAt,
+      file: main.file, fingerprint: main.fingerprint, versions,
+    });
+  }
+
+  const stored = {
+    format: checked.format,
+    version: checked.version,
+    app: checked.app,
+    createdAt: checked.createdAt,
+    includesAudio: checked.includesAudio,
+    songs: storedSongs,
+    active: checked.active,
+    versions: storedVersions,
+    deleted: storedDeleted,
+    tracks: checked.tracks,
+    playlists: checked.playlists,
+    generated: checked.generated,
+    audio: checked.audio,
+    settings: checked.settings,
+    ...(checked.settingTimes ? { settingTimes: checked.settingTimes } : {}),
+  };
+  const json = JSON.stringify(stored);
+  const fingerprint = await fingerprintBytes(encoder.encode(json), { signal: options.signal });
+  const audio = checked.audio.map((item) => ({ name: item.file, key: item.key, data: audioData.get(item.key)! }));
+  return { manifest: checked, json, fingerprint, readme: backupReadme(checked), songs: written, audio };
 }
 
 export async function packBackup(manifest: BackupManifest, files: Map<string, Uint8Array>): Promise<Uint8Array> {
-  const prepared = await prepareManifest(manifest, files, {}, false);
+  const prepared = await prepareBackup(manifest, files, {}, false);
   const entries: Record<string, Uint8Array | string> = {
+    "README.txt": prepared.readme,
     "backup.json": prepared.json,
     [BACKUP_FINGERPRINT_FILE]: prepared.fingerprint,
   };
-  for (const item of prepared.manifest.audio) entries[item.file] = files.get(item.key)!;
+  for (const item of prepared.songs) entries[item.name] = item.data;
+  for (const item of prepared.audio) entries[item.name] = item.data as Uint8Array;
   return zip(entries);
 }
 
 export async function packBackupBlob(manifest: BackupManifest, files: Map<string, Uint8Array | Blob>, options: TaskOptions = {}): Promise<Blob> {
   throwIfCancelled(options.signal);
-  const prepared = await prepareManifest(manifest, files, options, true);
+  const prepared = await prepareBackup(manifest, files, options, true);
   const sources: ZipSource[] = [
+    { name: "README.txt", data: prepared.readme, label: "Packing readme..." },
     { name: "backup.json", data: prepared.json, label: "Packing backup details..." },
     { name: BACKUP_FINGERPRINT_FILE, data: prepared.fingerprint, label: "Packing backup details..." },
   ];
-  const total = prepared.manifest.audio.length;
+  for (let i = 0; i < prepared.songs.length; i++) {
+    const item = prepared.songs[i];
+    sources.push({ name: item.name, data: item.data, label: `Packing song file ${i + 1} of ${prepared.songs.length}...` });
+  }
+  const total = prepared.audio.length;
   for (let i = 0; i < total; i++) {
-    const item = prepared.manifest.audio[i];
-    sources.push({ name: item.file, data: files.get(item.key)!, label: `Packing audio file ${i + 1} of ${total}...` });
+    const item = prepared.audio[i];
+    sources.push({ name: item.name, data: item.data, label: `Packing audio file ${i + 1} of ${total}...` });
   }
   return zipStoredEntries(sources, options);
 }
@@ -485,6 +757,21 @@ export async function unpackBackupBlob(file: Blob, options: TaskOptions = {}): P
   } catch {
     fail("This backup is damaged or incomplete.");
   }
+  const texts = new Map<string, string>();
+  let checkedSongFiles = 0;
+  for (const ref of storedSongRefs(parsed)) {
+    throwIfCancelled(signal);
+    const entry = entries.get(ref.file);
+    if (!entry) fail("This backup is incomplete: a song file is missing.");
+    const data = await readZipEntry(file, entry, { signal });
+    const bytes = data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data;
+    if (await fingerprintBytes(bytes, { signal }) !== ref.fingerprint) {
+      throw new BackupDamagedError("This backup is damaged. A song file does not match its fingerprint.");
+    }
+    texts.set(ref.file, new TextDecoder().decode(bytes));
+    checkedSongFiles++;
+  }
+  applySongFiles(parsed, texts);
   const manifest = validateBackup(parsed);
   const total = 2 + manifest.audio.length;
   onProgress?.({ done: 1, total, label: "Checking backup details..." });
@@ -511,7 +798,7 @@ export async function unpackBackupBlob(file: Blob, options: TaskOptions = {}): P
   }
   throwIfCancelled(signal);
   onProgress?.({ done: total, total, label: "Backup checked." });
-  return { manifest, files, verification: { manifest: manifestChecked, audio: checkedAudio } };
+  return { manifest, files, verification: { manifest: manifestChecked, songFiles: checkedSongFiles, audio: checkedAudio } };
 }
 
 export async function unpackBackup(bytes: Uint8Array): Promise<BackupFile> {
@@ -536,6 +823,18 @@ export async function unpackBackup(bytes: Uint8Array): Promise<BackupFile> {
   } catch {
     fail("This backup is damaged or incomplete.");
   }
+  const texts = new Map<string, string>();
+  let checkedSongFiles = 0;
+  for (const ref of storedSongRefs(parsed)) {
+    const data = entries.get(ref.file);
+    if (!data) fail("This backup is incomplete: a song file is missing.");
+    if (await fingerprintBytes(data) !== ref.fingerprint) {
+      throw new BackupDamagedError("This backup is damaged. A song file does not match its fingerprint.");
+    }
+    texts.set(ref.file, new TextDecoder().decode(data));
+    checkedSongFiles++;
+  }
+  applySongFiles(parsed, texts);
   const manifest = validateBackup(parsed);
   const files = new Map<string, Uint8Array | Blob>();
   let checkedAudio = 0;
@@ -548,7 +847,7 @@ export async function unpackBackup(bytes: Uint8Array): Promise<BackupFile> {
     }
     files.set(item.key, data);
   }
-  return { manifest, files, verification: { manifest: manifestChecked, audio: checkedAudio } };
+  return { manifest, files, verification: { manifest: manifestChecked, songFiles: checkedSongFiles, audio: checkedAudio } };
 }
 
 // Checks a backup without writing anything. Encrypted backups unlock with their password first.
@@ -571,7 +870,7 @@ export async function verifyBackup(file: Blob, options: VerifyBackupOptions = {}
     playlists: manifest.playlists.length,
     audioFiles: manifest.audio.length,
     audioBytes: manifest.audio.reduce((sum, item) => sum + item.size, 0),
-    fingerprints: (verification?.manifest ? 1 : 0) + (verification?.audio ?? 0),
+    fingerprints: (verification?.manifest ? 1 : 0) + (verification?.songFiles ?? 0) + (verification?.audio ?? 0),
     manifestFingerprint: verification?.manifest ?? false,
   };
 }

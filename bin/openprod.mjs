@@ -3,9 +3,9 @@
 import { createServer } from "node:http";
 import { createDecipheriv, createHash, pbkdf2Sync } from "node:crypto";
 import { createSocket } from "node:dgram";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
-import { dirname, extname, join, normalize, resolve } from "node:path";
+import { dirname, extname, join, normalize, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { inflateRawSync } from "node:zlib";
@@ -39,7 +39,12 @@ Usage
       -o <file>                output file (default: <name>.wav)
       --format <f>             wav16, wav24, aiff16, aiff24, flac16, flac24 (default wav24)
       --master <lufs>          also master it to this loudness, for example -14 or -9
+  npx openprod list <file>     list what a device backup holds
+      --password <password>    password for an encrypted backup
   npx openprod verify <file>   check a device backup and its file fingerprints
+      --password <password>    password for an encrypted backup
+  npx openprod extract <file> <folder>
+                               verify a device backup, then unpack its files into a folder
       --password <password>    password for an encrypted backup
   npx openprod mix <a> <b>     DJ mix the end of track a into track b with auto mix, recorded (real time)
       -o <file>                output file (default: mix.wav)
@@ -318,6 +323,95 @@ function readZipEntries(buf) {
   return entries;
 }
 
+function validAudioPath(path) {
+  if (path.length > 400 || path.includes("\\") || /[\u0000-\u001f\u007f]/.test(path)) return false;
+  const parts = path.split("/");
+  if (parts.length !== 2 || parts[0] !== "audio") return false;
+  const name = parts[1];
+  return name.length > 0 && name.length <= 300 && !name.startsWith(".") && /^[^/]+\.[A-Za-z0-9]{1,10}$/.test(name);
+}
+
+function validSongPath(path) {
+  if (path.length > 500 || path.includes("\\") || /[\u0000-\u001f\u007f]/.test(path)) return false;
+  if (!/^(songs|versions|recently-deleted)\//.test(path) || !path.endsWith(".openprod")) return false;
+  const parts = path.split("/");
+  if (parts.length < 2 || parts.length > 4) return false;
+  return parts.every((part) => part.length > 0 && part.length <= 120 && !part.startsWith("."));
+}
+
+function readBackupEntries(file) {
+  let buf = readFileSync(file);
+  let encrypted = false;
+  if (buf.length >= ENC_MAGIC.length && buf.subarray(0, ENC_MAGIC.length).equals(ENC_MAGIC)) {
+    encrypted = true;
+    const password = flag("password", undefined);
+    if (password === undefined || password === true) {
+      console.error("This backup is encrypted. Enter its password with --password.");
+      process.exit(1);
+    }
+    buf = decryptBackupBytes(buf, String(password));
+  }
+  return { entries: readZipEntries(buf), encrypted };
+}
+
+function backupManifest(entries, checkFiles = true) {
+  const manifestBytes = entries.get("backup.json");
+  if (!manifestBytes) throw new Error("This is not an OpenProd backup file.");
+  const fpBytes = entries.get("backup.fingerprint");
+  let fingerprints = 0;
+  if (fpBytes) {
+    const stored = fpBytes.toString("utf8").trim();
+    if (!FP_HEX.test(stored) || shortFingerprint(manifestBytes) !== stored) {
+      throw new Error("This backup is damaged. Its details do not match their fingerprint.");
+    }
+    fingerprints++;
+  }
+  let manifest;
+  try { manifest = JSON.parse(manifestBytes.toString("utf8")); } catch { throw new Error("This backup is damaged or incomplete."); }
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest) || manifest.format !== "openprod-backup") {
+    throw new Error("This is not an OpenProd backup file.");
+  }
+  if (manifest.version !== 1) throw new Error("This backup was made by a different OpenProd version.");
+  if (!Array.isArray(manifest.songs) || !Array.isArray(manifest.versions) || !Array.isArray(manifest.tracks) ||
+      !Array.isArray(manifest.playlists) || !Array.isArray(manifest.audio)) {
+    throw new Error("This backup is damaged or incomplete.");
+  }
+  const checkSongRef = (item) => {
+    if (!item || typeof item !== "object" || item.file === undefined) return;
+    if (typeof item.file !== "string" || !validSongPath(item.file)) throw new Error("This backup is damaged or incomplete.");
+    if (typeof item.fingerprint !== "string" || !FP_HEX.test(item.fingerprint)) throw new Error("This backup is damaged or incomplete.");
+    if (!checkFiles) return;
+    const data = entries.get(item.file);
+    if (!data) throw new Error("This backup is incomplete: a song file is missing.");
+    if (shortFingerprint(data) !== item.fingerprint) throw new Error("This backup is damaged. A song file does not match its fingerprint.");
+    fingerprints++;
+  };
+  for (const item of manifest.songs) checkSongRef(item);
+  for (const item of manifest.versions) checkSongRef(item);
+  if (Array.isArray(manifest.deleted)) {
+    for (const item of manifest.deleted) {
+      checkSongRef(item);
+      if (item && Array.isArray(item.versions)) for (const version of item.versions) checkSongRef(version);
+    }
+  }
+  for (const item of manifest.audio) {
+    if (!item || typeof item !== "object" || typeof item.file !== "string" ||
+        !validAudioPath(item.file) || !Number.isInteger(item.size) || item.size < 0) {
+      throw new Error("This backup is damaged or incomplete.");
+    }
+    if (!checkFiles) continue;
+    const data = entries.get(item.file);
+    if (!data || data.length !== item.size) throw new Error("This backup is incomplete: an audio file is missing.");
+    if (item.fingerprint !== undefined) {
+      if (typeof item.fingerprint !== "string" || !FP_HEX.test(item.fingerprint) || shortFingerprint(data) !== item.fingerprint) {
+        throw new Error("This backup is damaged. An audio file does not match its fingerprint.");
+      }
+      fingerprints++;
+    }
+  }
+  return { manifest, fingerprints };
+}
+
 function verifyBackup() {
   const file = args[1];
   if (!file || file.startsWith("-")) {
@@ -329,56 +423,89 @@ function verifyBackup() {
     process.exit(1);
   }
   try {
-    let buf = readFileSync(file);
-    let encrypted = false;
-    if (buf.length >= ENC_MAGIC.length && buf.subarray(0, ENC_MAGIC.length).equals(ENC_MAGIC)) {
-      encrypted = true;
-      const password = flag("password", undefined);
-      if (password === undefined || password === true) {
-        console.error("This backup is encrypted. Enter its password with --password.");
-        process.exit(1);
-      }
-      buf = decryptBackupBytes(buf, String(password));
-    }
-    const entries = readZipEntries(buf);
-    const manifestBytes = entries.get("backup.json");
-    if (!manifestBytes) throw new Error("This is not an OpenProd backup file.");
-    const fpBytes = entries.get("backup.fingerprint");
-    let fingerprints = 0;
-    if (fpBytes) {
-      const stored = fpBytes.toString("utf8").trim();
-      if (!FP_HEX.test(stored) || shortFingerprint(manifestBytes) !== stored) {
-        throw new Error("This backup is damaged. Its details do not match their fingerprint.");
-      }
-      fingerprints++;
-    }
-    let manifest;
-    try { manifest = JSON.parse(manifestBytes.toString("utf8")); } catch { throw new Error("This backup is damaged or incomplete."); }
-    if (!manifest || typeof manifest !== "object" || Array.isArray(manifest) || manifest.format !== "openprod-backup") {
-      throw new Error("This is not an OpenProd backup file.");
-    }
-    if (manifest.version !== 1) throw new Error("This backup was made by a different OpenProd version.");
-    if (!Array.isArray(manifest.songs) || !Array.isArray(manifest.versions) || !Array.isArray(manifest.tracks) ||
-        !Array.isArray(manifest.playlists) || !Array.isArray(manifest.audio)) {
-      throw new Error("This backup is damaged or incomplete.");
-    }
-    for (const item of manifest.audio) {
-      if (!item || typeof item !== "object" || typeof item.file !== "string" ||
-          !/^audio\/[0-9]{1,6}\.bin$/.test(item.file) || !Number.isInteger(item.size) || item.size < 0) {
-        throw new Error("This backup is damaged or incomplete.");
-      }
-      const data = entries.get(item.file);
-      if (!data || data.length !== item.size) throw new Error("This backup is incomplete: an audio file is missing.");
-      if (item.fingerprint !== undefined) {
-        if (typeof item.fingerprint !== "string" || !FP_HEX.test(item.fingerprint) || shortFingerprint(data) !== item.fingerprint) {
-          throw new Error("This backup is damaged. An audio file does not match its fingerprint.");
-        }
-        fingerprints++;
-      }
-    }
+    const { entries, encrypted } = readBackupEntries(file);
+    const { manifest, fingerprints } = backupManifest(entries, true);
     const deleted = Array.isArray(manifest.deleted) ? manifest.deleted.length : 0;
     const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
     console.log(`The backup is valid. ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(deleted, "recently deleted song")}, ${count(manifest.tracks.length, "DJ track")}, ${count(manifest.playlists.length, "playlist")}, ${count(manifest.audio.length, "audio file")}. ${count(fingerprints, "fingerprint")} matched.${encrypted ? " The file is locked with a password." : ""}`);
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exit(1);
+  }
+}
+
+function listBackup() {
+  const file = args[1];
+  if (!file || file.startsWith("-")) {
+    console.error("Usage: npx openprod list <backup.openprod-backup> [--password <password>]");
+    process.exit(1);
+  }
+  if (!existsSync(file)) {
+    console.error(`Could not find ${file}. Check the path and try again.`);
+    process.exit(1);
+  }
+  try {
+    const { entries, encrypted } = readBackupEntries(file);
+    const { manifest } = backupManifest(entries, false);
+    const date = new Date(manifest.createdAt);
+    const when = Number.isNaN(date.getTime()) ? String(manifest.createdAt) : date.toISOString();
+    const deleted = Array.isArray(manifest.deleted) ? manifest.deleted : [];
+    const where = (item) => typeof item.file === "string" ? item.file : "in backup.json";
+    console.log(`Created: ${when}${encrypted ? " (locked with a password)" : ""}`);
+    console.log(`Songs: ${manifest.songs.length}`);
+    for (const song of manifest.songs) console.log(`  ${song.name || song.id} (${where(song)})`);
+    console.log(`Earlier versions: ${manifest.versions.length}`);
+    for (const version of manifest.versions) console.log(`  ${version.name || version.song} at ${version.at} (${where(version)})`);
+    console.log(`Recently deleted: ${deleted.length}`);
+    for (const item of deleted) console.log(`  ${item.name || item.id} (${where(item)})`);
+    console.log(`DJ tracks: ${manifest.tracks.length}`);
+    for (const track of manifest.tracks) {
+      const title = [track.artist, track.title].filter(Boolean).join(" - ") || track.id;
+      console.log(`  ${title}`);
+    }
+    console.log(`Playlists: ${manifest.playlists.length}`);
+    for (const playlist of manifest.playlists) console.log(`  ${playlist.name || playlist.id}`);
+    console.log(`Audio files: ${manifest.audio.length}`);
+    for (const item of manifest.audio) console.log(`  ${item.file} (${item.type}, ${item.size} bytes)`);
+    console.log(`Files in zip: ${entries.size}`);
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exit(1);
+  }
+}
+
+function safeZipPath(name) {
+  if (!name || name.startsWith("/") || name.endsWith("/") || name.includes("\\") ||
+      /[\u0000-\u001f\u007f<>:"|?*]/.test(name)) return false;
+  const parts = name.split("/");
+  return parts.every((part) => part.length > 0 && part !== "." && part !== ".." && !part.startsWith("."));
+}
+
+function extractBackup() {
+  const file = args[1];
+  const folder = args[2];
+  if (!file || file.startsWith("-") || !folder || folder.startsWith("-")) {
+    console.error("Usage: npx openprod extract <backup.openprod-backup> <folder> [--password <password>]");
+    process.exit(1);
+  }
+  if (!existsSync(file)) {
+    console.error(`Could not find ${file}. Check the path and try again.`);
+    process.exit(1);
+  }
+  try {
+    const { entries } = readBackupEntries(file);
+    backupManifest(entries, true);
+    const names = [...entries.keys()].sort();
+    for (const name of names) if (!safeZipPath(name)) throw new Error("This backup has an unsafe file path.");
+    const root = resolve(folder);
+    for (const name of names) {
+      const target = resolve(root, name);
+      const rel = relative(root, target);
+      if (!rel || rel.startsWith("..") || resolve(root, rel) !== target) throw new Error("This backup has an unsafe file path.");
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, entries.get(name));
+    }
+    console.log(`Extracted ${names.length} files to ${root}.`);
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
     process.exit(1);
@@ -516,4 +643,6 @@ else if (cmd === "doctor") doctor();
 else if (cmd === "render") render();
 else if (cmd === "mix") mix();
 else if (cmd === "verify") verifyBackup();
+else if (cmd === "list") listBackup();
+else if (cmd === "extract") extractBackup();
 else { console.error(`Unknown command: ${cmd}\n`); console.log(HELP); process.exit(1); }

@@ -1,6 +1,6 @@
 import type { DjTrack, Playlist } from "../dj/library.ts";
 import {
-  BACKUP_FORMAT, BACKUP_VERSION, isBackupSettingKey, restorePreview, validateBackup,
+  BACKUP_FORMAT, BACKUP_VERSION, audioFilePlanner, isBackupSettingKey, restorePreview, validateBackup,
   type BackupDeletedSong, type BackupGenerated, type BackupManifest, type BackupSong, type BackupVersion,
   type ExistingDevice, type RestoreChoice, type RestorePreview,
 } from "./backup.ts";
@@ -254,13 +254,16 @@ export async function captureBackup(options: { includeAudio: boolean }, now = Da
     ? [...library.blobs.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     : [];
   const steps = Math.max(1, ordered.length);
+  const nameFor = audioFilePlanner({ tracks: manifest.tracks, generated: manifest.generated, settings: manifest.settings });
   let index = 0;
   for (const [key, blob] of ordered) {
     throwIfCancelled(task.signal);
-    const file = `audio/${String(++index).padStart(4, "0")}.bin`;
-    manifest.audio.push({ key, type: blob.type || "application/octet-stream", size: blob.size, file });
+    const type = blob.type || "application/octet-stream";
+    const file = nameFor(key, type);
+    manifest.audio.push({ key, type, size: blob.size, file });
     files.set(key, blob);
-    task.onProgress?.({ done: index, total: steps, label: `Collecting audio file ${index} of ${steps}...` });
+    task.onProgress?.({ done: index + 1, total: steps, label: `Collecting audio file ${index + 1} of ${steps}...` });
+    index++;
     if (index % 16 === 0) await yieldToPage();
   }
   throwIfCancelled(task.signal);

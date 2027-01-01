@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { demoProject } from "../src/core/project.ts";
 import { zip } from "../src/io/zip.ts";
 import {
-  BACKUP_FINGERPRINT_FILE, BACKUP_FORMAT, BACKUP_VERSION, BackupDamagedError, hasRestoreChanges, packBackup,
-  packBackupBlob, restorePreview, restoreRequiredBytes, settingLabel, unpackBackup, unpackBackupBlob,
+  BACKUP_FINGERPRINT_FILE, BACKUP_FORMAT, BACKUP_VERSION, BackupDamagedError, audioFilePlanner, hasRestoreChanges,
+  packBackup, packBackupBlob, restorePreview, restoreRequiredBytes, settingLabel, unpackBackup, unpackBackupBlob,
   validateBackup, verifyBackup,
 } from "../src/io/backup.ts";
 import { BackupPasswordError, encryptBackup, isEncryptedBackup } from "../src/io/backup-crypto.ts";
@@ -529,10 +529,10 @@ test("backups store fingerprints for the details and each audio file and catch s
   assert.equal(result.songs, 1);
   assert.equal(result.audioFiles, 2);
   assert.equal(result.audioBytes, 5);
-  assert.equal(result.fingerprints, 3);
+  assert.equal(result.fingerprints, 4);
   assert.equal(result.manifestFingerprint, true);
   const loaded = await unpackBackup(bytes);
-  assert.deepEqual(loaded.verification, { manifest: true, audio: 2 });
+  assert.deepEqual(loaded.verification, { manifest: true, songFiles: 1, audio: 2 });
 
   const changedAudio = new Map(entries);
   changedAudio.set("audio/0002.bin", new Uint8Array([4, 6]));
@@ -573,7 +573,7 @@ test("backups without fingerprints still open and verify", async () => {
   const legacy = zip({ "backup.json": JSON.stringify(m), "audio/0001.bin": new Uint8Array([1, 2, 3]) });
   const loaded = await unpackBackup(legacy);
   assert.equal(loaded.files.size, 1);
-  assert.deepEqual(loaded.verification, { manifest: false, audio: 0 });
+  assert.deepEqual(loaded.verification, { manifest: false, songFiles: 0, audio: 0 });
   const result = await verifyBackup(new Blob([legacy]));
   assert.equal(result.songs, 1);
   assert.equal(result.audioFiles, 1);
@@ -593,7 +593,7 @@ test("verifyBackup unlocks an encrypted backup with its password", async () => {
   const result = await verifyBackup(locked, { password: "correct horse" });
   assert.equal(result.encrypted, true);
   assert.equal(result.audioFiles, 1);
-  assert.equal(result.fingerprints, 2);
+  assert.equal(result.fingerprints, 3);
   await assert.rejects(() => verifyBackup(locked, { password: "wrong horse" }), (error) => {
     assert.ok(error instanceof BackupPasswordError);
     assert.match(error.message, /password is wrong/);
@@ -604,4 +604,121 @@ test("verifyBackup unlocks an encrypted backup with its password", async () => {
   abort.abort();
   await assert.rejects(() => verifyBackup(locked, { password: "correct horse", signal: abort.signal }),
     (error) => { assert.equal(isCancelled(error), true); return true; });
+});
+
+test("backups store songs as readable .openprod files, keep audio names and add a README", async () => {
+  const first = song("s1", "Slow Sunday", 10);
+  const second = song("s2", "Slow Sunday", 11);
+  const version = { song: "s1", at: 5, name: "Slow Sunday", manual: false, json: project("Old Sunday") };
+  const deleted = deletedSong("s3", "Garden", 20, [deletedVersion(12, "Garden")]);
+  const t = track("track-1", "Night");
+  const m = validateBackup(manifest({
+    includesAudio: true,
+    songs: [first, second],
+    versions: [version],
+    deleted: [deleted],
+    tracks: [{ ...t, file: "Artist - Night.mp3" }, { ...track("track-2", "Dawn"), file: "Night.mp3" }],
+    generated: [{ id: "g1", name: "Deep loop" }],
+    audio: [
+      { key: "track-1", type: "audio/mpeg", size: 3, file: "audio/Artist - Night.mp3" },
+      { key: "track-2", type: "audio/mpeg", size: 2, file: "audio/Night.mp3" },
+      { key: "sample:g1", type: "audio/wav", size: 2, file: "audio/Deep loop.wav" },
+      { key: "sample:u:s1", type: "audio/wav", size: 2, file: "audio/Voice.wav" },
+    ],
+    settings: { "openprod-user-samples": JSON.stringify([{ id: "u:s1", name: "Voice", sample: "u:s1" }]) },
+  }));
+  const files = new Map([
+    ["track-1", new Uint8Array([1, 2, 3])],
+    ["track-2", new Uint8Array([1, 2])],
+    ["sample:g1", new Uint8Array([3, 4])],
+    ["sample:u:s1", new Uint8Array([5, 6])],
+  ]);
+  const bytes = await packBackup(m, files);
+  const entries = await unzip(bytes);
+  const text = (name) => new TextDecoder().decode(entries.get(name));
+  assert.match(text("README.txt"), /OpenProd device backup/);
+  assert.match(text("README.txt"), /songs\/ holds each song/);
+  assert.equal(text("songs/Slow Sunday.openprod"), first.json);
+  assert.equal(text("songs/Slow Sunday (2).openprod"), second.json);
+  assert.equal(text("versions/Slow Sunday/5-Slow Sunday.openprod"), version.json);
+  assert.equal(text("recently-deleted/Garden.openprod"), deleted.json);
+  assert.equal(text("recently-deleted/versions/Garden/12-Garden.openprod"), deleted.versions[0].json);
+  assert.deepEqual([...entries.get("audio/Artist - Night.mp3")], [1, 2, 3]);
+  assert.deepEqual([...entries.get("audio/Night.mp3")], [1, 2]);
+  assert.deepEqual([...entries.get("audio/Deep loop.wav")], [3, 4]);
+  assert.deepEqual([...entries.get("audio/Voice.wav")], [5, 6]);
+
+  const stored = JSON.parse(text("backup.json"));
+  assert.equal(stored.songs[0].json, undefined);
+  assert.equal(stored.songs[0].file, "songs/Slow Sunday.openprod");
+  assert.match(stored.songs[0].fingerprint, /^[0-9a-f]{16}$/);
+  assert.equal(stored.versions[0].file, "versions/Slow Sunday/5-Slow Sunday.openprod");
+  assert.equal(stored.deleted[0].versions[0].file, "recently-deleted/versions/Garden/12-Garden.openprod");
+
+  const loaded = await unpackBackup(bytes);
+  assert.equal(loaded.manifest.songs[0].json, first.json);
+  assert.equal(loaded.manifest.versions[0].json, version.json);
+  assert.equal(loaded.manifest.deleted[0].json, deleted.json);
+  assert.equal(loaded.manifest.deleted[0].versions[0].json, deleted.versions[0].json);
+  assert.deepEqual(loaded.verification, { manifest: true, songFiles: 5, audio: 4 });
+  const result = await verifyBackup(new Blob([bytes]));
+  assert.equal(result.fingerprints, 10);
+
+  const changed = new Map(entries);
+  changed.set("songs/Slow Sunday.openprod", new TextEncoder().encode(first.json.replace("Slow Sunday", "Other")));
+  await assert.rejects(() => verifyBackup(new Blob([zip(Object.fromEntries(changed))])), (error) => {
+    assert.ok(error instanceof BackupDamagedError);
+    assert.match(error.message, /song file/);
+    assert.match(error.message, /damaged/);
+    return true;
+  });
+  const missing = new Map(entries);
+  missing.delete("songs/Slow Sunday.openprod");
+  await assert.rejects(() => unpackBackup(zip(Object.fromEntries(missing))), /song file is missing/);
+  const old = await packBackup(validateBackup(manifest({})), new Map());
+  assert.match(new TextDecoder().decode((await unzip(old)).get("README.txt")), /OpenProd device backup/);
+});
+
+test("audio names keep original track names, sample names and formats with safe fallbacks", () => {
+  const plan = audioFilePlanner({
+    tracks: [
+      { id: "t1", file: "Artist - Night.MP3", title: "Night", artist: "Artist" },
+      { id: "t2", file: "Night.mp3", title: "Night" },
+      { id: "t3", file: "Bad: Name?.wav", title: "Bad" },
+    ],
+    generated: [{ id: "g1", name: "Deep loop" }],
+    settings: { "openprod-user-samples": JSON.stringify([
+      { id: "u:s1", name: "Voice", sample: "u:s1" },
+      { id: "u:s2", name: "Voice", sample: "u:s2" },
+    ]) },
+  });
+  assert.equal(plan("t1", "audio/mpeg"), "audio/Artist - Night.MP3");
+  assert.equal(plan("t2", "audio/mpeg"), "audio/Night.mp3");
+  assert.equal(plan("t3", "audio/wav"), "audio/Bad Name.wav");
+  assert.equal(plan("sample:g1", "audio/wav"), "audio/Deep loop.wav");
+  assert.equal(plan("sample:u:s1", "audio/mpeg"), "audio/Voice.mp3");
+  assert.equal(plan("sample:u:s2", "audio/mpeg"), "audio/Voice (2).mp3");
+  assert.equal(plan("sample:local-1", "audio/flac"), "audio/local-1.flac");
+  assert.equal(plan("odd/key", "application/octet-stream"), "audio/odd key.bin");
+});
+
+test("stored song files in backup details must have valid paths and fingerprints", async () => {
+  const badPath = zip({ "backup.json": JSON.stringify(manifest({
+    songs: [{ id: "s1", name: "Song", updated: 10, manual: true, file: "../Song.openprod", fingerprint: "0123456789abcdef" }],
+  })) });
+  await assert.rejects(() => unpackBackup(badPath), /invalid file name/);
+  const badPrint = zip({ "backup.json": JSON.stringify(manifest({
+    songs: [{ id: "s1", name: "Song", updated: 10, manual: true, file: "songs/Song.openprod", fingerprint: "nope" }],
+  })) });
+  await assert.rejects(() => unpackBackup(badPrint), /invalid fingerprint/);
+  const duplicate = zip({
+    "backup.json": JSON.stringify(manifest({
+      songs: [
+        { id: "s1", name: "Song", updated: 10, manual: true, file: "songs/Song.openprod", fingerprint: "0123456789abcdef" },
+        { id: "s2", name: "Song", updated: 11, manual: true, file: "songs/Song.openprod", fingerprint: "0123456789abcdef" },
+      ],
+    })),
+    "songs/Song.openprod": "{}",
+  });
+  await assert.rejects(() => unpackBackup(duplicate), /duplicate files/);
 });

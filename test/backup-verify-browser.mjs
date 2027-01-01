@@ -69,7 +69,7 @@ test("Verify backup checks a backup and an encrypted one with its password befor
   await passwordDialog.getByText("That password is wrong. Check the password and try again.").waitFor();
   await passwordDialog.getByLabel("Backup password").fill("correct horse");
   await passwordDialog.getByRole("button", { name: "Check backup", exact: true }).click();
-  await page.getByText(/Backup is valid\. 1 song, .*1 audio file.*2 fingerprints matched\./).waitFor();
+  await page.getByText(/Backup is valid\. 1 song, .*1 audio file.*3 fingerprints matched\./).waitFor();
   assert.equal(await page.getByRole("dialog", { name: "Restore from backup" }).count(), 0, "verify does not open a restore preview");
   assert.equal(await page.evaluate(() => openprod.project.name), beforeName, "verify does not change the current song");
 

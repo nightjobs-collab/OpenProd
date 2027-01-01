@@ -25,7 +25,7 @@ Imports accept WAV, AIFF, FLAC, MP3, AAC/M4A, Ogg and Opus (what your browser ca
 | Export | Opens in |
 | --- | --- |
 | Save (`.openprod`) | OpenProd on any device. Plain JSON, one song with its local samples |
-| Device backup (`.openprod-backup`) | OpenProd on any device. A zip with the manifest and optional audio, or an encrypted file when a password is set |
+| Device backup (`.openprod-backup`) | OpenProd on any device. A zip with a README, `.openprod` song files, a manifest and optional audio, or an encrypted file when a password is set |
 | DAWproject | Bitwig Studio, Studio One, Cubase and others. Tracks, mixer, clips, notes, scenes and the arrangement |
 | DAWproject with audio | Same, with rendered stems embedded |
 | MIDI file | Any DAW or notation app. The arrangement, one track per track |
@@ -57,7 +57,9 @@ Choose **Scheduled backups** in the folder menu or **Songs** to save a copy to a
 
 **Restore from backup** shows a preview before it writes anything. An encrypted backup asks for its password first. A wrong password shows a clear message and lets you try again. The preview lists songs, earlier versions, recently deleted songs, DJ tracks, playlists, generated samples, audio files and settings that will be added or replaced. A copy that is newer on this device is kept unless you tick the choice to replace newer items. This covers songs, recently deleted songs, DJ tracks and cues, playlists, generated samples, audio files and settings such as saved patches and themes. Items on this device that are not in the backup stay. Plugin trust and code approvals stay on the device and are not carried in a backup. If audio is not included, the preview says so and existing audio on the device is left alone.
 
-Every new backup stores a short fingerprint for its details and for each audio file. Before the restore preview opens, OpenProd checks every fingerprint. If a file has changed or is damaged, the restore stops and says that the backup is damaged. **Verify backup** in the folder menu or **Songs** checks a backup file without restoring it. It asks for the password of an encrypted backup and says how many fingerprints matched. The command line has the same check: `npx openprod verify <file> [--password <password>]`.
+A new backup is a normal zip that you can open without OpenProd. `README.txt` gives a short overview. `songs/` holds each song as a normal `.openprod` file, `versions/` holds earlier versions, and `recently-deleted/` holds Recently deleted songs and their earlier versions. `audio/` holds DJ tracks, recordings and local samples in their original names and formats where possible. Duplicate names get a counter such as ` (2)`. `backup.json` holds the details for OpenProd restore. Do not edit it.
+
+Every new backup stores a short fingerprint for its details, for each `.openprod` file and for each audio file. Before the restore preview opens, OpenProd checks every fingerprint. If a file has changed or is damaged, the restore stops and says that the backup is damaged. **Verify backup** in the folder menu or **Songs** checks a backup file without restoring it. It asks for the password of an encrypted backup and says how many fingerprints matched. The command line has the same check, plus commands to list and extract files: `npx openprod list <file>`, `npx openprod verify <file>` and `npx openprod extract <file> <folder>`, each with optional `--password <password>`.
 
 **Back up this device** and **Restore from backup** show a progress bar with **Cancel**. Cancel stops the task. A cancelled backup downloads nothing. A cancelled restore leaves the device unchanged. Encryption and unlocking also work in chunks, so a large backup does not load all audio into memory. Before restore writes, OpenProd checks free space. If there is not enough room, the restore does not start and says why.
 
@@ -74,7 +76,9 @@ Playlists, USB sticks, Rekordbox XML, Traktor NML, Serato crates and M3U are cov
 ```sh
 npx openprod render night-drive --format flac24 -o night-drive.flac
 npx openprod render my-song.openprod --master -14
+npx openprod list openprod-device-2026-12-31.openprod-backup
 npx openprod verify openprod-device-2026-12-31.openprod-backup
+npx openprod extract openprod-device-2026-12-31.openprod-backup recovered
 npx openprod verify locked.openprod-backup --password "your password"
 ```
 

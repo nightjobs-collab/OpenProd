@@ -140,6 +140,8 @@ OPENPROD_CHROME="/path/to/chrome" npx openprod render night-drive
 - The folder keeps the last 3 scheduled copies. Open the folder to find older copies by their date and time in the file name.
 - An encrypted backup asks for its password when you pick the file. If the password is wrong, OpenProd says so and lets you try again. A lost password cannot be recovered, including by OpenProd.
 - If a backup says it is damaged, a fingerprint in the file does not match its contents. Use **Verify backup** to check a backup before a restore. Make a new backup from the device that has the original files.
+- If OpenProd will not start, open the backup as a zip and take out the `.openprod` song files from `songs/` and the audio from `audio/`. Each song file opens with **Open** when OpenProd works again. The command line can do the same: `npx openprod list <file>` and `npx openprod extract <file> <folder>`. Use `--password` for an encrypted backup.
+- If a restore says a song file is missing, the zip was changed or part of it was lost. Make a new backup from the device that has the original files.
 - If the message says a restore could not finish, free some space and reload the page. OpenProd finishes putting the device back on the next start.
 - To undo a completed restore, choose **Undo restore** in the folder menu or **Songs**. It puts back the items changed by the last restore and removes items the restore added. Save or export other work first.
 

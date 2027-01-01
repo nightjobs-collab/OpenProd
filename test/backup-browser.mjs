@@ -4,6 +4,7 @@ import { preview } from "vite";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { unzip } from "../src/io/zip.ts";
 
 test("device backup carries Recently deleted songs and restores their earlier versions", async t => {
   const server = await preview({ preview: { host: "127.0.0.1", port: 0 } });
@@ -45,6 +46,26 @@ test("device backup carries Recently deleted songs and restores their earlier ve
   const download = page.waitForEvent("download");
   await backupDialog.getByRole("button", { name: "Back up this device", exact: true }).click();
   const bytes = await readFile(await (await download).path());
+  const entries = await unzip(new Uint8Array(bytes));
+  const names = [...entries.keys()];
+  const decoder = new TextDecoder();
+  assert.ok(names.includes("README.txt"), "the backup has a short readme");
+  assert.match(decoder.decode(entries.get("README.txt")), /songs\/ holds each song/);
+  const songFiles = names.filter((name) => /^songs\/.*\.openprod$/.test(name));
+  assert.ok(songFiles.length >= 1, "songs are stored as normal .openprod files");
+  assert.ok(songFiles.every((name) => typeof JSON.parse(decoder.decode(entries.get(name))).name === "string"), "song files open as normal project JSON");
+  const deletedFile = "recently-deleted/Garden v2.openprod";
+  assert.ok(names.includes(deletedFile), "recently deleted songs keep a readable file name");
+  assert.equal(JSON.parse(decoder.decode(entries.get(deletedFile))).name, "Garden v2");
+  assert.equal(names.filter((name) => /^recently-deleted\/versions\/Garden v2\/.*\.openprod$/.test(name)).length, 2, "deleted earlier versions keep readable files");
+  const stored = JSON.parse(decoder.decode(entries.get("backup.json")));
+  for (const song of stored.songs) {
+    assert.equal(song.json, undefined, "songs are not repeated inside backup details");
+    assert.match(song.file, /^songs\/.*\.openprod$/);
+    assert.match(song.fingerprint, /^[0-9a-f]{16}$/);
+  }
+  assert.match(stored.deleted[0].file, /^recently-deleted\/.*\.openprod$/);
+  assert.match(stored.deleted[0].fingerprint, /^[0-9a-f]{16}$/);
   await backupDialog.getByText(/Backup saved: .*1 recently deleted song/).waitFor();
   await backupDialog.getByRole("button", { name: "Close", exact: true }).last().click();
 
