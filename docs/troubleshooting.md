@@ -142,6 +142,8 @@ OPENPROD_CHROME="/path/to/chrome" npx openprod render night-drive
 - If a backup says it is damaged, a fingerprint in the file does not match its contents. Use **Verify backup** to check a backup before a restore. Make a new backup from the device that has the original files.
 - If OpenProd will not start, open the backup as a zip and take out the `.openprod` song files from `songs/` and the audio from `audio/`. Each song file opens with **Open** when OpenProd works again. The command line can do the same: `npx openprod list <file>` and `npx openprod extract <file> <folder>`. Use `--password` for an encrypted backup.
 - If a restore says a song file is missing, the zip was changed or part of it was lost. Make a new backup from the device that has the original files.
+- If restore or verify asks for an earlier backup file, the backup reuses unchanged audio from that file. Choose the earlier file with the name shown, and keep both files together. An encrypted earlier file cannot be used; choose one that is not encrypted.
+- If the preview says audio files already match, those files are identical to the copies on this device. Restore skips them and does not write them again.
 - If the message says a restore could not finish, free some space and reload the page. OpenProd finishes putting the device back on the next start.
 - To undo a completed restore, choose **Undo restore** in the folder menu or **Songs**. It puts back the items changed by the last restore and removes items the restore added. Save or export other work first.
 

@@ -59,7 +59,7 @@ npx openprod extract openprod-device-2026-12-31.openprod-backup recovered
 npx openprod verify locked.openprod-backup --password "your password"
 ```
 
-`list` shows the backup date, songs, earlier versions, recently deleted songs, DJ tracks, playlists and audio files with their paths in the zip. `verify` checks the backup structure and the short fingerprints stored for the details, each `.openprod` song file and each audio file. `extract` verifies the backup first, then writes its files into the folder you give it. The folder gets `README.txt`, `backup.json`, the `.openprod` song files with readable names, and the audio files in their original names and formats where possible. An encrypted backup needs `--password` for all three commands. If a file is damaged or missing, the command says so, writes nothing and exits with status 1. These commands need no browser.
+`list` shows the backup date, songs, earlier versions, recently deleted songs, DJ tracks, playlists and audio files with their paths in the zip. `verify` checks the backup structure and the short fingerprints stored for the details, each `.openprod` song file and each audio file. `extract` verifies the backup first, then writes its files into the folder you give it. The folder gets `README.txt`, `backup.json`, the `.openprod` song files with readable names, and the audio files in their original names and formats where possible. An encrypted backup needs `--password` for all three commands. A backup made with audio reuse needs `--base <earlier file>` for verify and extract, so the earlier backup file must be kept with the new one. If a file is damaged or missing, the command says so, writes nothing and exits with status 1. These commands need no browser.
 
 ## OSC bridge
 

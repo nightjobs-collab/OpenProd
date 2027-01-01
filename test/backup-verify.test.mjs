@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { demoProject } from "../src/core/project.ts";
-import { BACKUP_FORMAT, BACKUP_VERSION, packBackup, packBackupBlob, validateBackup } from "../src/io/backup.ts";
+import { BACKUP_FORMAT, BACKUP_VERSION, packBackup, packBackupBlob, reuseSourceFromBackup, validateBackup } from "../src/io/backup.ts";
 import { encryptBackup } from "../src/io/backup-crypto.ts";
 import { unzip, zip } from "../src/io/zip.ts";
 
@@ -182,6 +182,69 @@ test("openprod list shows what a backup holds and extract unpacks the readable l
     assert.match(run(["list"]).stderr, /Usage: npx openprod list/);
     assert.match(run(["extract"]).stderr, /Usage: npx openprod extract/);
     assert.equal(run(["list", join(dir, "missing.openprod-backup")]).status, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("openprod verify and extract use the earlier backup for reused audio", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "openprod-reuse-"));
+  try {
+    const { bytes: baseBytes } = await readableBackupBytes();
+    const baseFile = join(dir, "earlier.openprod-backup");
+    writeFileSync(baseFile, baseBytes);
+    const source = await reuseSourceFromBackup(baseBytes, "earlier.openprod-backup");
+    const t = {
+      id: "track-1", title: "Night", artist: "Artist", file: "Artist - Night.mp3", duration: 180, bpm: 120, firstBeat: 0,
+      key: "8A", keyName: "Am", cues: [], added: 10,
+    };
+    const m = validateBackup(manifest({
+      includesAudio: true,
+      songs: [song("s1", "Slow Sunday", 10)],
+      tracks: [t],
+      audio: [{ key: "track-1", type: "audio/mpeg", size: 3, file: "audio/Night.mp3" }],
+    }));
+    const bytes = await packBackup(m, new Map([["track-1", new Uint8Array([1, 2, 3])]]), { reuse: source });
+    const file = join(dir, "next.openprod-backup");
+    writeFileSync(file, bytes);
+    const entries = await unzip(bytes);
+    assert.equal(entries.has("audio/Night.mp3"), false, "unchanged audio is not written again");
+
+    const listed = run(["list", file]);
+    assert.equal(listed.status, 0, listed.stderr);
+    assert.match(listed.stdout, /Reuses audio from: earlier\.openprod-backup/);
+    assert.match(listed.stdout, /audio\/Night\.mp3 \(audio\/mpeg, 3 bytes, reused from earlier\.openprod-backup\)/);
+    assert.match(listed.stdout, /Files in zip: 4/);
+
+    const noBase = run(["verify", file]);
+    assert.equal(noBase.status, 1);
+    assert.match(noBase.stderr, /Add --base/);
+    assert.match(noBase.stderr, /earlier\.openprod-backup/);
+    const ok = run(["verify", file, "--base", baseFile]);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, /1 audio file\. 3 fingerprints matched\./);
+
+    const wrongBase = join(dir, "wrong.openprod-backup");
+    writeFileSync(wrongBase, await packBackup(validateBackup(manifest({})), new Map()));
+    const wrong = run(["verify", file, "--base", wrongBase]);
+    assert.equal(wrong.status, 1);
+    assert.match(wrong.stderr, /earlier backup/);
+    const lockedBase = await encryptBackup(new Blob([baseBytes]), "secret", { iterations: 1000, chunkSize: 1024 });
+    const lockedBaseFile = join(dir, "locked-base.openprod-backup");
+    writeFileSync(lockedBaseFile, Buffer.from(await lockedBase.arrayBuffer()));
+    const encryptedBase = run(["verify", file, "--base", lockedBaseFile]);
+    assert.equal(encryptedBase.status, 1);
+    assert.match(encryptedBase.stderr, /encrypted/);
+
+    const noBaseExtract = run(["extract", file, join(dir, "no-base-out")]);
+    assert.equal(noBaseExtract.status, 1);
+    assert.match(noBaseExtract.stderr, /Add --base/);
+    const out = join(dir, "out");
+    const extracted = run(["extract", file, out, "--base", baseFile]);
+    assert.equal(extracted.status, 0, extracted.stderr);
+    assert.match(extracted.stdout, /Extracted 5 files/);
+    assert.deepEqual([...readFileSync(join(out, "audio", "Night.mp3"))], [1, 2, 3]);
+    assert.equal(JSON.parse(readFileSync(join(out, "songs", "Slow Sunday.openprod"), "utf8")).name, "Slow Sunday");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

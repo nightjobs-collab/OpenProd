@@ -405,6 +405,12 @@ export const ERROR_GUIDES = {
     action: "Free some space, open Scheduled backups and choose the folder again",
     section: "a-backup-will-not-open-or-restore",
   },
+  backupBase: {
+    failed: "The earlier backup file cannot be used",
+    cause: "It is encrypted or does not match the earlier backup this file needs",
+    action: "Choose the matching earlier backup file, or make a full backup without audio reuse",
+    section: "a-backup-will-not-open-or-restore",
+  },
   backupDamaged: {
     failed: "This backup is damaged",
     cause: "A file in the backup does not match the fingerprint stored with it",

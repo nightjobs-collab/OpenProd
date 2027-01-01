@@ -1,9 +1,9 @@
 import { saved } from "../io/songs.ts";
 import { enoughSpace, formatSize } from "../io/save-health.ts";
 import {
-  BACKUP_EXTENSION, BackupDamagedError, hasRestoreChanges, packBackupBlob, restorePreview, restoreRequiredBytes,
-  unpackBackupBlob, verifyBackup, type BackupAudio, type BackupFile, type BackupManifest, type ExistingDevice,
-  type RestorePreview,
+  BACKUP_EXTENSION, BackupBaseNeededError, BackupDamagedError, hasRestoreChanges, packBackupBlob, restorePreview,
+  restoreRequiredBytes, reuseSourceFromBackup, unpackBackupBlob, verifyBackup, type AudioReuseSource, type BackupAudio,
+  type BackupFile, type BackupManifest, type ExistingDevice, type RestorePreview,
 } from "../io/backup.ts";
 import { BackupPasswordError, decryptBackup, encryptBackup, isEncryptedBackup } from "../io/backup-crypto.ts";
 import { markBackupDone, readScheduleState, writeScheduleState } from "../io/backup-schedule.ts";
@@ -105,6 +105,19 @@ export function openBackupDialog() {
     passwordRow.hidden = !encrypt.checked;
     if (encrypt.checked) password.focus();
   };
+  const reuse = h("input", { type: "checkbox", checked: false }) as HTMLInputElement;
+  let baseFile: File | null = null;
+  const reuseName = h("span", { class: "muted xs" }, "No earlier backup chosen");
+  const reuseRow = h("div", { class: "song-line", hidden: true },
+    h("span", { class: "muted sm" }, "Earlier backup"), reuseName,
+    button("Choose earlier backup", async () => {
+      const [chosen] = await pickFile(`${BACKUP_EXTENSION},.zip`);
+      if (!chosen) return;
+      baseFile = chosen;
+      reuseName.textContent = chosen.name;
+      reuse.checked = true;
+    }));
+  reuse.onchange = () => { reuseRow.hidden = !reuse.checked; };
   const audioInfo = h("span", { class: "muted xs" }, "Checking local audio...");
   const status = h("p", { role: "status" });
   const go = button("Back up this device", async () => {
@@ -115,6 +128,12 @@ export function openBackupDialog() {
       status.className = "bad";
       status.textContent = "Enter a password, or turn off encryption.";
       password.focus();
+      return;
+    }
+    const wantReuse = include.checked && reuse.checked;
+    if (wantReuse && !baseFile) {
+      status.className = "bad";
+      status.textContent = "Choose an earlier backup file, or turn off audio reuse.";
       return;
     }
     go.disabled = true;
@@ -129,8 +148,16 @@ export function openBackupDialog() {
         signal: ui.signal,
         onProgress: stage(0, locked ? 15 : 20),
       });
+      let reuseSource: AudioReuseSource | undefined;
+      if (wantReuse && baseFile) {
+        if (await isEncryptedBackup(baseFile)) throw new UserError(ERROR_GUIDES.backupBase, "Encrypted earlier backup");
+        reuseSource = await reuseSourceFromBackup(baseFile, baseFile.name, { signal: ui.signal });
+      }
+      let packedManifest = manifest;
       let file = await packBackupBlob(manifest, files, {
         signal: ui.signal,
+        reuse: reuseSource,
+        onPrepared: (prepared) => { packedManifest = prepared; },
         onProgress: stage(locked ? 15 : 20, locked ? 50 : 80),
       });
       if (locked) {
@@ -147,7 +174,9 @@ export function openBackupDialog() {
       download(fileName, file, locked ? "application/octet-stream" : "application/zip");
       writeScheduleState(markBackupDone(readScheduleState(), manifest.createdAt, file.size, fileName));
       const audioNote = manifest.includesAudio ? count(manifest.audio.length, "audio file") : "no audio";
-      status.textContent = `Backup saved: ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(manifest.deleted.length, "recently deleted song")}, ${count(manifest.tracks.length, "DJ track")}, ${audioNote}, ${formatSize(file.size)}. Keep the file somewhere safe.${locked ? " The file is locked with your password." : ""}`;
+      const reused = packedManifest.audio.filter((item) => item.reuse).length;
+      const reuseNote = reused ? ` ${count(reused, "audio file")} reused from ${packedManifest.base?.name ?? "the earlier backup"}. Keep both files together.` : "";
+      status.textContent = `Backup saved: ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(manifest.deleted.length, "recently deleted song")}, ${count(manifest.tracks.length, "DJ track")}, ${audioNote}, ${formatSize(file.size)}.${reuseNote} Keep the file somewhere safe.${locked ? " The file is locked with your password." : ""}`;
       go.textContent = "Back up again";
     } catch (e) {
       ui.close();
@@ -167,6 +196,9 @@ export function openBackupDialog() {
     h("p", { class: "muted sm" }, "One file for your songs and earlier versions, Recently deleted songs and their earlier versions, DJ library, saved patches, generated genres, MIDI mappings, workspaces, themes and other settings."),
     h("label", { class: "backup-check" }, include, h("span", null, "Include DJ audio, recordings and local samples", audioInfo)),
     h("p", { class: "muted xs" }, "Without audio, the backup keeps the DJ library, cues and playlists, but audio files and recordings stay on this device. Waveform caches rebuild when a track loads again."),
+    h("label", { class: "backup-check" }, reuse, h("span", null, "Reuse unchanged audio from an earlier backup")),
+    reuseRow,
+    h("p", { class: "muted xs" }, "Choose an earlier backup made on this device. Audio that did not change stays only in that earlier file, so keep both files together. Audio that changed goes into the new backup."),
     h("label", { class: "backup-check" }, encrypt, h("span", null, "Encrypt this backup with a password")),
     passwordRow,
     h("p", { class: "muted xs" }, "Plugin trust and code approvals stay on this device. Plugins and live code wait for your approval after a restore."),
@@ -181,11 +213,34 @@ export function openBackupDialog() {
   dialog.showModal();
 }
 
+function askBaseBackup(name: string): Promise<File | null> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (value: File | null) => { if (done) return; done = true; resolve(value); };
+    const dialog = h("dialog", { class: "song-dialog backup-dialog", "aria-label": "Choose earlier backup" });
+    const choose = button("Choose earlier backup", async () => {
+      const [file] = await pickFile(`${BACKUP_EXTENSION},.zip`);
+      finish(file ?? null);
+      dialog.close();
+    }, { class: "primary" });
+    dialog.append(
+      h("div", { class: "song-line" }, h("h2", null, "Choose earlier backup"), button(icon("x"), () => { finish(null); dialog.close(); }, { class: "ghost", title: "Close" })),
+      h("p", { class: "muted sm" }, `This backup reuses audio from ${name}. Choose that earlier backup file. Keep both files together.`),
+      h("div", { class: "song-line backup-actions" }, button("Cancel", () => { finish(null); dialog.close(); }), choose),
+    );
+    dialog.onclose = () => { if (!done) finish(null); dialog.remove(); };
+    document.body.append(dialog);
+    dialog.showModal();
+    choose.focus();
+  });
+}
+
 export async function verifyBackupFile() {
   const [file] = await pickFile(`${BACKUP_EXTENSION},.zip`);
   if (!file) return;
   const encrypted = await isEncryptedBackup(file);
   let password: string | undefined;
+  let base: Blob | undefined;
   let message = "This backup is encrypted. Enter its password.";
   let wrong = false;
   while (true) {
@@ -198,6 +253,7 @@ export async function verifyBackupFile() {
     try {
       const result = await verifyBackup(file, {
         password,
+        base,
         signal: ui.signal,
         onProgress: (info) => {
           const ratio = info.total > 0 ? Math.min(1, Math.max(0, info.done / info.total)) : 0;
@@ -224,8 +280,19 @@ export async function verifyBackupFile() {
         wrong = true;
         continue;
       }
+      if (e instanceof BackupBaseNeededError) {
+        const earlier = await askBaseBackup(e.base.name);
+        if (!earlier) { toast(VERIFY_CANCELLED); return; }
+        if (await isEncryptedBackup(earlier)) {
+          toastError(new UserError(ERROR_GUIDES.backupBase), ERROR_GUIDES.backupBase);
+          return;
+        }
+        base = earlier;
+        continue;
+      }
       if (e instanceof BackupDamagedError) {
-        toastError(new UserError(ERROR_GUIDES.backupDamaged, e), ERROR_GUIDES.backupDamaged);
+        if (/earlier backup/.test(e.message)) toastError(new UserError(ERROR_GUIDES.backupBase, e), ERROR_GUIDES.backupBase);
+        else toastError(new UserError(ERROR_GUIDES.backupDamaged, e), ERROR_GUIDES.backupDamaged);
         return;
       }
       toastError(e, ERROR_GUIDES.backupRead);
@@ -349,6 +416,7 @@ function previewContent(preview: RestorePreview, manifest: BackupManifest) {
     }
     if (roles.length) audioLines.push(h("p", null, roles.join(". ") + "."));
     if (preview.audio.keep.length) audioLines.push(h("p", null, h("b", null, `Keep ${count(preview.audio.keep.length, "newer audio file")} on this device. `), "These files are not changed."));
+    if (preview.audio.same > 0) audioLines.push(h("p", { class: "muted xs" }, alreadyMatch(preview.audio.same, "audio file")));
   }
   add(section("Audio", ...audioLines));
 
@@ -405,34 +473,51 @@ export async function openRestoreBackup() {
   }
   let loaded: BackupFile | undefined;
   let existingData: ExistingDevice | undefined;
-  const readUi = progressDialog("Restoring backup", "Reading backup...");
+  let base: Blob | undefined;
   try {
     await keepCurrent("restore a backup");
-    try {
-      loaded = await unpackBackupBlob(source, {
-        signal: readUi.signal,
-        onProgress: (info) => {
-          const ratio = info.total > 0 ? Math.min(1, Math.max(0, info.done / info.total)) : 0;
-          readUi.update(ratio * 80, 100, info.label);
-        },
-      });
-    } catch (e) {
-      if (isCancelled(e)) throw e;
-      if (e instanceof BackupDamagedError) throw new UserError(ERROR_GUIDES.backupDamaged, e);
-      throw new UserError(ERROR_GUIDES.backupRead, e);
+    while (true) {
+      const readUi = progressDialog("Restoring backup", "Reading backup...");
+      try {
+        loaded = await unpackBackupBlob(source, {
+          signal: readUi.signal,
+          base,
+          onProgress: (info) => {
+            const ratio = info.total > 0 ? Math.min(1, Math.max(0, info.done / info.total)) : 0;
+            readUi.update(ratio * 80, 100, info.label);
+          },
+        });
+        if (readUi.signal.aborted) throw cancelledError();
+        readUi.update(80, 100, "Checking this device...");
+        try {
+          const keys = loaded.manifest.audio.filter((item) => item.fingerprint).map((item) => item.key);
+          existingData = await existingDevice(keys);
+        } catch (e) {
+          if (isCancelled(e)) throw e;
+          throw new UserError(ERROR_GUIDES.backupDevice, e);
+        }
+        if (readUi.signal.aborted) throw cancelledError();
+        readUi.close();
+        break;
+      } catch (e) {
+        readUi.close();
+        if (isCancelled(e)) throw e;
+        if (e instanceof BackupBaseNeededError) {
+          const earlier = await askBaseBackup(e.base.name);
+          if (!earlier) throw cancelledError();
+          if (await isEncryptedBackup(earlier)) throw new UserError(ERROR_GUIDES.backupBase);
+          base = earlier;
+          continue;
+        }
+        if (e instanceof BackupDamagedError) {
+          if (/earlier backup/.test(e.message)) throw new UserError(ERROR_GUIDES.backupBase, e);
+          throw new UserError(ERROR_GUIDES.backupDamaged, e);
+        }
+        if (e instanceof UserError) throw e;
+        throw new UserError(ERROR_GUIDES.backupRead, e);
+      }
     }
-    if (readUi.signal.aborted) throw cancelledError();
-    readUi.update(80, 100, "Checking this device...");
-    try {
-      existingData = await existingDevice();
-    } catch (e) {
-      if (isCancelled(e)) throw e;
-      throw new UserError(ERROR_GUIDES.backupDevice, e);
-    }
-    if (readUi.signal.aborted) throw cancelledError();
-    readUi.close();
   } catch (e) {
-    readUi.close();
     if (isCancelled(e)) toast(RESTORE_CANCELLED);
     else toastError(e, ERROR_GUIDES.backupRead);
     return;

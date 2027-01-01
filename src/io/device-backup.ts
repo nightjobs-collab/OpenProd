@@ -1,6 +1,6 @@
 import type { DjTrack, Playlist } from "../dj/library.ts";
 import {
-  BACKUP_FORMAT, BACKUP_VERSION, audioFilePlanner, isBackupSettingKey, restorePreview, validateBackup,
+  BACKUP_FORMAT, BACKUP_VERSION, audioFilePlanner, fingerprintBlob, isBackupSettingKey, restorePreview, validateBackup,
   type BackupDeletedSong, type BackupGenerated, type BackupManifest, type BackupSong, type BackupVersion,
   type ExistingDevice, type RestoreChoice, type RestorePreview,
 } from "./backup.ts";
@@ -201,9 +201,16 @@ export async function deviceFreeSpace(): Promise<SpaceReport> {
   }
 }
 
-export async function existingDevice(): Promise<ExistingDevice> {
+export async function existingDevice(keys?: Iterable<string>): Promise<ExistingDevice> {
   const [songs, versions, library] = await Promise.all([readSongs(), readVersions(), readLibrary()]);
   const settings = readSettings();
+  const audioFingerprints: Record<string, string> = {};
+  if (keys) {
+    const wanted = new Set(keys);
+    for (const [key, blob] of library.blobs) {
+      if (wanted.has(key)) audioFingerprints[key] = await fingerprintBlob(blob);
+    }
+  }
   return {
     songs: songs.songs,
     active: songs.active,
@@ -213,6 +220,7 @@ export async function existingDevice(): Promise<ExistingDevice> {
     playlists: library.playlists,
     generated: library.generated,
     audioKeys: [...library.blobs.keys()],
+    audioFingerprints,
     settings,
     settingTimes: readSettingTimes(),
   };
@@ -446,7 +454,7 @@ async function captureSnapshot(now = Date.now()): Promise<DeviceSnapshot> {
   };
 }
 
-function snapshotExisting(snapshot: DeviceSnapshot): ExistingDevice {
+function snapshotExisting(snapshot: DeviceSnapshot, audioFingerprints: Record<string, string> = {}): ExistingDevice {
   const generated: BackupGenerated[] = [];
   for (const item of snapshot.generated) {
     const value = item.value as { id?: unknown; name?: unknown; updated?: unknown } | null;
@@ -465,6 +473,7 @@ function snapshotExisting(snapshot: DeviceSnapshot): ExistingDevice {
     playlists: snapshot.playlists,
     generated,
     audioKeys: snapshot.audio.map((item) => item.key),
+    audioFingerprints,
     settings: snapshot.settings,
     settingTimes: snapshot.settingTimes ?? {},
   };
@@ -796,7 +805,18 @@ export async function applyBackup(
   throwIfCancelled(task.signal);
   const snapshot = await captureSnapshot();
   throwIfCancelled(task.signal);
-  const existing = snapshotExisting(snapshot);
+  const audioFingerprints: Record<string, string> = {};
+  const wanted = new Set(manifest.audio.filter((item) => item.fingerprint).map((item) => item.key));
+  if (wanted.size) {
+    const blobs = new Map(snapshot.audio.map((item) => [item.key, item.blob]));
+    for (const key of wanted) {
+      const blob = blobs.get(key);
+      if (!blob) continue;
+      audioFingerprints[key] = await fingerprintBlob(blob, { signal: task.signal });
+    }
+  }
+  throwIfCancelled(task.signal);
+  const existing = snapshotExisting(snapshot, audioFingerprints);
   const preview = restorePreview(manifest, existing, choice);
   if (!snapshotExistingHasChanges(preview)) return preview;
   const plan = backupPlan(manifest, files, preview);

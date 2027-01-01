@@ -68,7 +68,8 @@ export type BackupVersion = { song: string; at: number; name: string; manual: bo
 export type BackupDeletedVersion = DeletedVersion;
 export type BackupDeletedSong = DeletedSong;
 export type BackupGenerated = { id: string; name: string; updated?: number };
-export type BackupAudio = { key: string; type: string; size: number; file: string; fingerprint?: string };
+export type BackupBase = { name: string; fingerprint: string };
+export type BackupAudio = { key: string; type: string; size: number; file: string; fingerprint?: string; reuse?: string };
 
 export type BackupManifest = {
   format: string;
@@ -76,6 +77,7 @@ export type BackupManifest = {
   app: string;
   createdAt: number;
   includesAudio: boolean;
+  base?: BackupBase;
   songs: BackupSong[];
   active: string;
   versions: BackupVersion[];
@@ -93,6 +95,22 @@ export type BackupFile = {
   files: Map<string, Uint8Array | Blob>;
   verification?: { manifest: boolean; songFiles: number; audio: number };
 };
+
+export type BackupBaseInput = Blob | Uint8Array;
+export type BackupBaseLoader = BackupBaseInput | ((base: BackupBase) => BackupBaseInput | undefined | Promise<BackupBaseInput | undefined>);
+export type UnpackBackupOptions = TaskOptions & { base?: BackupBaseLoader };
+export type AudioReuseEntry = { file: string; type: string; size: number; fingerprint: string };
+export type AudioReuseSource = { name: string; fingerprint: string; audio: Map<string, AudioReuseEntry> };
+export type PackBackupOptions = TaskOptions & { reuse?: AudioReuseSource; onPrepared?: (manifest: BackupManifest) => void };
+
+export class BackupBaseNeededError extends Error {
+  readonly base: BackupBase;
+  constructor(base: BackupBase) {
+    super(`This backup reuses audio from ${base.name}. Choose that earlier backup file too.`);
+    this.name = "BackupBaseNeededError";
+    this.base = base;
+  }
+}
 
 // How new backups store songs in backup.json: each entry points at a normal .openprod file and carries its fingerprint.
 type StoredSong = Omit<BackupSong, "json"> & { file: string; fingerprint: string };
@@ -114,7 +132,7 @@ export type BackupVerifyResult = {
   manifestFingerprint: boolean;
 };
 
-export type VerifyBackupOptions = TaskOptions & { password?: string };
+export type VerifyBackupOptions = UnpackBackupOptions & { password?: string };
 
 // Local settings that belong to the user's work and preferences. Plugin trust and held-code approvals are
 // deliberately left out: those are safety approvals and must be given again on another browser.
@@ -348,6 +366,7 @@ function backupReadme(manifest: BackupManifest): string {
     "recently-deleted/ holds songs in Recently deleted and their earlier versions as .openprod files.",
     "audio/ holds DJ tracks, recordings and local samples in their original names and formats where possible.",
     "Short fingerprints for the .openprod files and audio files are stored in backup.json.",
+    ...(manifest.base ? [`Some audio files are reused from ${manifest.base.name}. Keep that earlier backup file with this one.`] : []),
     "To check this file, run: npx openprod verify <file>",
     "To list or extract files without OpenProd, run: npx openprod list <file> and npx openprod extract <file> <folder>",
     "",
@@ -394,6 +413,59 @@ function applySongFiles(parsed: unknown, texts: Map<string, string>): void {
       if (isRecord(item) && Array.isArray(item.versions)) for (const version of item.versions) fill(version);
     }
   }
+}
+
+// Reads the parts of an earlier backup that a new backup can reuse. Only audio stored in that file is offered.
+export async function reuseSourceFromBackup(file: BackupBaseInput, name: string, options: TaskOptions = {}): Promise<AudioReuseSource> {
+  throwIfCancelled(options.signal);
+  const label = stripUnsafe(name).replace(/^\.+|\.+$/g, "").slice(0, 200).trim() || "earlier backup";
+  let manifestBytes: Uint8Array;
+  let fpBytes: Uint8Array | undefined;
+  let hasEntry: (path: string, size: number) => boolean;
+  if (file instanceof Blob) {
+    let entries: Map<string, ZipEntry>;
+    try { entries = await readZipDirectory(file, options); } catch { fail("This is not an OpenProd backup file."); }
+    const rawEntry = entries.get("backup.json");
+    if (!rawEntry) fail("This is not an OpenProd backup file.");
+    const rawData = await readZipEntry(file, rawEntry, { signal: options.signal });
+    manifestBytes = rawData instanceof Blob ? new Uint8Array(await rawData.arrayBuffer()) : rawData;
+    const fpEntry = entries.get(BACKUP_FINGERPRINT_FILE);
+    if (fpEntry) {
+      const fpData = await readZipEntry(file, fpEntry, { signal: options.signal });
+      fpBytes = fpData instanceof Blob ? new Uint8Array(await fpData.arrayBuffer()) : fpData;
+    }
+    hasEntry = (path, size) => { const entry = entries.get(path); return !!entry && entry.size === size; };
+  } else {
+    let entries: Map<string, Uint8Array>;
+    try { entries = await unzip(file); } catch { fail("This is not an OpenProd backup file."); }
+    const raw = entries.get("backup.json");
+    if (!raw) fail("This is not an OpenProd backup file.");
+    manifestBytes = raw;
+    fpBytes = entries.get(BACKUP_FINGERPRINT_FILE);
+    hasEntry = (path, size) => { const data = entries.get(path); return !!data && data.length === size; };
+  }
+  const stored = fpBytes ? new TextDecoder().decode(fpBytes).trim() : "";
+  if (!FINGERPRINT_HEX.test(stored)) fail("This earlier backup has no fingerprint. Choose a newer backup or make a full backup.");
+  if (await fingerprintBytes(manifestBytes, { signal: options.signal }) !== stored) {
+    throw new BackupDamagedError("This earlier backup is damaged. Its details do not match their fingerprint.");
+  }
+  let raw: unknown;
+  try { raw = JSON.parse(new TextDecoder().decode(manifestBytes)); } catch { fail("This earlier backup is damaged or incomplete."); }
+  if (!isRecord(raw) || raw.format !== BACKUP_FORMAT || raw.version !== BACKUP_VERSION || !Array.isArray(raw.audio)) {
+    fail("This is not an OpenProd backup file.");
+  }
+  const audio = new Map<string, AudioReuseEntry>();
+  for (const item of raw.audio) {
+    if (!isRecord(item) || item.reuse !== undefined) continue;
+    if (typeof item.key !== "string" || !item.key || audio.has(item.key) ||
+        typeof item.file !== "string" || !validAudioPath(item.file) ||
+        typeof item.type !== "string" || item.type.length > 200 ||
+        !Number.isInteger(item.size) || (item.size as number) < 0 ||
+        typeof item.fingerprint !== "string" || !FINGERPRINT_HEX.test(item.fingerprint)) continue;
+    if (!hasEntry(item.file, item.size as number)) continue;
+    audio.set(item.key, { file: item.file, type: item.type, size: item.size as number, fingerprint: item.fingerprint });
+  }
+  return { name: label, fingerprint: stored, audio };
 }
 
 // Checks every field the app will write back. Unknown settings are dropped, never restored.
@@ -518,6 +590,18 @@ export function validateBackup(raw: unknown): BackupManifest {
     return sample;
   });
 
+  let base: BackupBase | undefined;
+  if (raw.base !== undefined) {
+    if (!isRecord(raw.base)) fail("The earlier backup details in this backup cannot be read.");
+    if (typeof raw.base.name !== "string" || !raw.base.name.trim() || raw.base.name.length > 300) {
+      fail("The earlier backup details in this backup cannot be read.");
+    }
+    if (typeof raw.base.fingerprint !== "string" || !FINGERPRINT_HEX.test(raw.base.fingerprint)) {
+      fail("The earlier backup details in this backup cannot be read.");
+    }
+    base = { name: raw.base.name, fingerprint: raw.base.fingerprint };
+  }
+
   if (!includesAudio && raw.audio.length) fail("This backup says it has no audio, but it lists audio files.");
   const audioKeys = new Set<string>(), audioFiles = new Set<string>();
   const audio: BackupAudio[] = raw.audio.map((item) => {
@@ -536,8 +620,16 @@ export function validateBackup(raw: unknown): BackupManifest {
     }
     const entry: BackupAudio = { key, type: item.type, size, file: item.file };
     if (typeof item.fingerprint === "string") entry.fingerprint = item.fingerprint;
+    if (item.reuse !== undefined) {
+      if (typeof item.reuse !== "string" || !validAudioPath(item.reuse)) fail("An audio entry in this backup has an invalid file name.");
+      if (typeof item.fingerprint !== "string" || !FINGERPRINT_HEX.test(item.fingerprint)) {
+        fail("An audio entry in this backup has an invalid fingerprint.");
+      }
+      entry.reuse = item.reuse;
+    }
     return entry;
   });
+  if (audio.some((item) => item.reuse) && !base) fail("This backup reuses audio but has no earlier backup details.");
 
   const settings: Record<string, string> = {};
   let settingChars = 0;
@@ -569,6 +661,7 @@ export function validateBackup(raw: unknown): BackupManifest {
     app,
     createdAt,
     includesAudio,
+    ...(base ? { base } : {}),
     songs,
     active: raw.active,
     versions,
@@ -596,13 +689,15 @@ type PreparedBackup = {
 async function prepareBackup(
   manifest: BackupManifest,
   files: Map<string, Uint8Array | Blob>,
-  options: TaskOptions,
+  options: PackBackupOptions,
   report: boolean,
 ): Promise<PreparedBackup> {
   throwIfCancelled(options.signal);
-  const checked = validateBackup(manifest);
+  let checked = validateBackup(manifest);
   const total = checked.audio.length;
   const audioData = new Map<string, Uint8Array | Blob>();
+  const reuse = options.reuse;
+  let reused = 0;
   for (let i = 0; i < total; i++) {
     throwIfCancelled(options.signal);
     const item = checked.audio[i];
@@ -612,12 +707,21 @@ async function prepareBackup(
     item.fingerprint = data instanceof Blob
       ? await fingerprintBlob(data, { signal: options.signal })
       : await fingerprintBytes(data, { signal: options.signal });
-    audioData.set(item.key, data);
+    const earlier = reuse?.audio.get(item.key);
+    if (reuse && earlier && earlier.type === item.type && earlier.size === item.size && earlier.fingerprint === item.fingerprint) {
+      item.reuse = earlier.file;
+      checked.base ??= { name: reuse.name, fingerprint: reuse.fingerprint };
+      reused++;
+    } else {
+      audioData.set(item.key, data);
+    }
     if (report) {
       options.onProgress?.({ done: i, total, label: `Fingerprinting audio file ${i + 1} of ${total}...` });
       await yieldToPage();
     }
   }
+  if (reused) checked = validateBackup(checked);
+  options.onPrepared?.(checked);
 
   const written: PreparedSongFile[] = [];
   const used = new Set<string>();
@@ -678,6 +782,7 @@ async function prepareBackup(
     app: checked.app,
     createdAt: checked.createdAt,
     includesAudio: checked.includesAudio,
+    ...(checked.base ? { base: checked.base } : {}),
     songs: storedSongs,
     active: checked.active,
     versions: storedVersions,
@@ -691,12 +796,12 @@ async function prepareBackup(
   };
   const json = JSON.stringify(stored);
   const fingerprint = await fingerprintBytes(encoder.encode(json), { signal: options.signal });
-  const audio = checked.audio.map((item) => ({ name: item.file, key: item.key, data: audioData.get(item.key)! }));
+  const audio = checked.audio.filter((item) => !item.reuse).map((item) => ({ name: item.file, key: item.key, data: audioData.get(item.key)! }));
   return { manifest: checked, json, fingerprint, readme: backupReadme(checked), songs: written, audio };
 }
 
-export async function packBackup(manifest: BackupManifest, files: Map<string, Uint8Array>): Promise<Uint8Array> {
-  const prepared = await prepareBackup(manifest, files, {}, false);
+export async function packBackup(manifest: BackupManifest, files: Map<string, Uint8Array>, options: PackBackupOptions = {}): Promise<Uint8Array> {
+  const prepared = await prepareBackup(manifest, files, options, false);
   const entries: Record<string, Uint8Array | string> = {
     "README.txt": prepared.readme,
     "backup.json": prepared.json,
@@ -707,7 +812,7 @@ export async function packBackup(manifest: BackupManifest, files: Map<string, Ui
   return zip(entries);
 }
 
-export async function packBackupBlob(manifest: BackupManifest, files: Map<string, Uint8Array | Blob>, options: TaskOptions = {}): Promise<Blob> {
+export async function packBackupBlob(manifest: BackupManifest, files: Map<string, Uint8Array | Blob>, options: PackBackupOptions = {}): Promise<Blob> {
   throwIfCancelled(options.signal);
   const prepared = await prepareBackup(manifest, files, options, true);
   const sources: ZipSource[] = [
@@ -727,7 +832,46 @@ export async function packBackupBlob(manifest: BackupManifest, files: Map<string
   return zipStoredEntries(sources, options);
 }
 
-export async function unpackBackupBlob(file: Blob, options: TaskOptions = {}): Promise<BackupFile> {
+async function loadBaseForBlob(loader: UnpackBackupOptions["base"], base: BackupBase, options: TaskOptions): Promise<{ blob: Blob; directory: Map<string, ZipEntry> }> {
+  const input = typeof loader === "function" ? await loader(base) : loader;
+  if (!input) throw new BackupBaseNeededError(base);
+  const blob = input instanceof Blob ? input : new Blob([new Uint8Array(input)]);
+  if (await isEncryptedBackup(blob)) fail("The earlier backup file is encrypted. Choose a backup that is not encrypted.");
+  let directory: Map<string, ZipEntry>;
+  try { directory = await readZipDirectory(blob, options); } catch { fail("This is not an OpenProd backup file."); }
+  const manifestEntry = directory.get("backup.json");
+  if (!manifestEntry) fail("This is not an OpenProd backup file.");
+  const data = await readZipEntry(blob, manifestEntry, options);
+  const bytes = data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data;
+  if (await fingerprintBytes(bytes, options) !== base.fingerprint) {
+    throw new BackupDamagedError("This backup uses audio from an earlier backup that does not match. Choose the right earlier backup file.");
+  }
+  return { blob, directory };
+}
+
+function encryptedBackupBytes(bytes: Uint8Array): boolean {
+  const magic = "OPENPROD-ENC1\n";
+  if (bytes.length < magic.length) return false;
+  for (let i = 0; i < magic.length; i++) if (bytes[i] !== magic.charCodeAt(i)) return false;
+  return true;
+}
+
+async function loadBaseForBytes(loader: UnpackBackupOptions["base"], base: BackupBase, options: TaskOptions): Promise<Map<string, Uint8Array>> {
+  const input = typeof loader === "function" ? await loader(base) : loader;
+  if (!input) throw new BackupBaseNeededError(base);
+  const bytes = input instanceof Blob ? new Uint8Array(await input.arrayBuffer()) : new Uint8Array(input);
+  if (encryptedBackupBytes(bytes)) fail("The earlier backup file is encrypted. Choose a backup that is not encrypted.");
+  let entries: Map<string, Uint8Array>;
+  try { entries = await unzip(bytes); } catch { fail("This is not an OpenProd backup file."); }
+  const raw = entries.get("backup.json");
+  if (!raw) fail("This is not an OpenProd backup file.");
+  if (await fingerprintBytes(raw, options) !== base.fingerprint) {
+    throw new BackupDamagedError("This backup uses audio from an earlier backup that does not match. Choose the right earlier backup file.");
+  }
+  return entries;
+}
+
+export async function unpackBackupBlob(file: Blob, options: UnpackBackupOptions = {}): Promise<BackupFile> {
   const { signal, onProgress } = options;
   throwIfCancelled(signal);
   let entries: Map<string, ZipEntry>;
@@ -773,6 +917,11 @@ export async function unpackBackupBlob(file: Blob, options: TaskOptions = {}): P
   }
   applySongFiles(parsed, texts);
   const manifest = validateBackup(parsed);
+  let base: { blob: Blob; directory: Map<string, ZipEntry> } | undefined;
+  if (manifest.audio.some((item) => item.reuse)) {
+    if (!manifest.base) fail("This backup reuses audio but has no earlier backup details.");
+    base = await loadBaseForBlob(options.base, manifest.base, { signal });
+  }
   const total = 2 + manifest.audio.length;
   onProgress?.({ done: 1, total, label: "Checking backup details..." });
   const files = new Map<string, Uint8Array | Blob>();
@@ -780,9 +929,16 @@ export async function unpackBackupBlob(file: Blob, options: TaskOptions = {}): P
   for (let i = 0; i < manifest.audio.length; i++) {
     throwIfCancelled(signal);
     const item = manifest.audio[i];
-    const entry = entries.get(item.file);
+    let entry: ZipEntry | undefined;
+    let source = file;
+    if (item.reuse) {
+      entry = base?.directory.get(item.reuse);
+      if (base) source = base.blob;
+    } else {
+      entry = entries.get(item.file);
+    }
     if (!entry) fail("This backup is incomplete: an audio file is missing.");
-    const data = await readZipEntry(file, entry, { signal });
+    const data = await readZipEntry(source, entry, { signal });
     const size = data instanceof Blob ? data.size : data.length;
     if (size !== item.size) fail("This backup is incomplete: an audio file is missing.");
     if (item.fingerprint) {
@@ -801,7 +957,7 @@ export async function unpackBackupBlob(file: Blob, options: TaskOptions = {}): P
   return { manifest, files, verification: { manifest: manifestChecked, songFiles: checkedSongFiles, audio: checkedAudio } };
 }
 
-export async function unpackBackup(bytes: Uint8Array): Promise<BackupFile> {
+export async function unpackBackup(bytes: Uint8Array, options: UnpackBackupOptions = {}): Promise<BackupFile> {
   let entries: Map<string, Uint8Array>;
   try {
     entries = await unzip(bytes);
@@ -836,10 +992,15 @@ export async function unpackBackup(bytes: Uint8Array): Promise<BackupFile> {
   }
   applySongFiles(parsed, texts);
   const manifest = validateBackup(parsed);
+  let baseEntries: Map<string, Uint8Array> | undefined;
+  if (manifest.audio.some((item) => item.reuse)) {
+    if (!manifest.base) fail("This backup reuses audio but has no earlier backup details.");
+    baseEntries = await loadBaseForBytes(options.base, manifest.base, { signal: options.signal });
+  }
   const files = new Map<string, Uint8Array | Blob>();
   let checkedAudio = 0;
   for (const item of manifest.audio) {
-    const data = entries.get(item.file);
+    const data = item.reuse ? baseEntries?.get(item.reuse) : entries.get(item.file);
     if (!data || data.length !== item.size) fail("This backup is incomplete: an audio file is missing.");
     if (item.fingerprint) {
       if (await fingerprintBytes(data) !== item.fingerprint) throw new BackupDamagedError("This backup is damaged. An audio file does not match its fingerprint.");
@@ -884,6 +1045,7 @@ export type ExistingDevice = {
   playlists: Playlist[];
   generated: BackupGenerated[];
   audioKeys: string[];
+  audioFingerprints?: Record<string, string>;
   settings: Record<string, string>;
   settingTimes?: Record<string, number>;
 };
@@ -900,7 +1062,7 @@ export type RestorePreview = {
   tracks: { add: DjTrack[]; replace: DjTrack[]; keep: DjTrack[]; newer: DjTrack[]; same: number };
   playlists: { add: Playlist[]; replace: Playlist[]; keep: Playlist[]; newer: Playlist[]; same: number };
   generated: { add: BackupGenerated[]; replace: BackupGenerated[]; keep: BackupGenerated[]; newer: BackupGenerated[]; same: number };
-  audio: { included: boolean; add: BackupAudio[]; replace: BackupAudio[]; keep: BackupAudio[]; newer: BackupAudio[]; byRole: { dj: AudioRoleSummary; sample: AudioRoleSummary; other: AudioRoleSummary } };
+  audio: { included: boolean; add: BackupAudio[]; replace: BackupAudio[]; keep: BackupAudio[]; newer: BackupAudio[]; same: number; byRole: { dj: AudioRoleSummary; sample: AudioRoleSummary; other: AudioRoleSummary } };
   settings: { add: LabeledSetting[]; replace: LabeledSetting[]; keep: LabeledSetting[]; newer: LabeledSetting[]; same: number };
   nextActive: string;
   opensSong: string;
@@ -1021,8 +1183,10 @@ export function restorePreview(manifest: BackupManifest, existing: ExistingDevic
   }
 
   const existingAudio = new Set(existing.audioKeys);
+  const existingPrints = existing.audioFingerprints ?? {};
   const audioAdd: BackupAudio[] = [], audioReplace: BackupAudio[] = [];
   const audioKeep: BackupAudio[] = [], audioNewer: BackupAudio[] = [];
+  let audioSame = 0;
   const trackIds = new Set(manifest.tracks.map((t) => t.id));
   const manifestTracks = new Map(manifest.tracks.map((t) => [t.id, t]));
   const manifestGenerated = new Map(manifest.generated.map((g) => [g.id, g]));
@@ -1057,6 +1221,8 @@ export function restorePreview(manifest: BackupManifest, existing: ExistingDevic
       audioAdd.push(item);
       byRole[role].add++;
       byRole[role].bytes += item.size;
+    } else if (item.fingerprint && existingPrints[item.key] && existingPrints[item.key] === item.fingerprint) {
+      audioSame++;
     } else if (localAudioTime(item.key) > backupAudioTime(item.key)) {
       audioNewer.push(item);
       if (choice.overwriteNewer) {
@@ -1099,7 +1265,7 @@ export function restorePreview(manifest: BackupManifest, existing: ExistingDevic
     tracks: { add: trackAdd, replace: trackReplace, keep: trackKeep, newer: trackNewer, same: trackSame },
     playlists: { add: playlistAdd, replace: playlistReplace, keep: playlistKeep, newer: playlistNewer, same: playlistSame },
     generated: { add: generatedAdd, replace: generatedReplace, keep: generatedKeep, newer: generatedNewer, same: generatedSame },
-    audio: { included: manifest.includesAudio, add: audioAdd, replace: audioReplace, keep: audioKeep, newer: audioNewer, byRole },
+    audio: { included: manifest.includesAudio, add: audioAdd, replace: audioReplace, keep: audioKeep, newer: audioNewer, same: audioSame, byRole },
     settings: { add: settingAdd, replace: settingReplace, keep: settingKeep, newer: settingNewer, same: settingSame },
     nextActive,
     opensSong: activeSong?.name ?? "",

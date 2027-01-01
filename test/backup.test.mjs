@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { demoProject } from "../src/core/project.ts";
 import { zip } from "../src/io/zip.ts";
 import {
-  BACKUP_FINGERPRINT_FILE, BACKUP_FORMAT, BACKUP_VERSION, BackupDamagedError, audioFilePlanner, hasRestoreChanges,
-  packBackup, packBackupBlob, restorePreview, restoreRequiredBytes, settingLabel, unpackBackup, unpackBackupBlob,
-  validateBackup, verifyBackup,
+  BACKUP_FINGERPRINT_FILE, BACKUP_FORMAT, BACKUP_VERSION, BackupBaseNeededError, BackupDamagedError, audioFilePlanner,
+  hasRestoreChanges, packBackup, packBackupBlob, restorePreview, restoreRequiredBytes, reuseSourceFromBackup, settingLabel,
+  unpackBackup, unpackBackupBlob, validateBackup, verifyBackup,
 } from "../src/io/backup.ts";
 import { BackupPasswordError, encryptBackup, isEncryptedBackup } from "../src/io/backup-crypto.ts";
 import { unzip } from "../src/io/zip.ts";
@@ -700,6 +700,129 @@ test("audio names keep original track names, sample names and formats with safe 
   assert.equal(plan("sample:u:s2", "audio/mpeg"), "audio/Voice (2).mp3");
   assert.equal(plan("sample:local-1", "audio/flac"), "audio/local-1.flac");
   assert.equal(plan("odd/key", "application/octet-stream"), "audio/odd key.bin");
+});
+
+test("identical audio is not marked as a replacement in the restore preview", () => {
+  const audio = [
+    { key: "track-1", type: "audio/mpeg", size: 10, file: "audio/Night.mp3", fingerprint: "0123456789abcdef" },
+    { key: "sample:same", type: "audio/wav", size: 4, file: "audio/Voice.wav", fingerprint: "1111111111111111" },
+    { key: "sample:diff", type: "audio/wav", size: 4, file: "audio/Diff.wav", fingerprint: "2222222222222222" },
+  ];
+  const m = manifest({ includesAudio: true, audio });
+  const local = existing({
+    audioKeys: ["track-1", "sample:same", "sample:diff"],
+    audioFingerprints: {
+      "track-1": "0123456789abcdef",
+      "sample:same": "1111111111111111",
+      "sample:diff": "3333333333333333",
+    },
+  });
+  const preview = restorePreview(m, local);
+  assert.equal(preview.audio.same, 2);
+  assert.deepEqual(preview.audio.replace.map((x) => x.key), ["sample:diff"]);
+  assert.equal(preview.audio.add.length, 0);
+  assert.equal(preview.audio.byRole.dj.add, 0);
+  assert.equal(preview.audio.byRole.sample.replace, 1);
+  assert.equal(hasRestoreChanges(preview), true);
+  assert.equal(restoreRequiredBytes(preview, m) < 64 * 1024 + 64, true, "identical audio needs no restore space");
+
+  const sameOnly = manifest({ includesAudio: true, audio: [audio[0]] });
+  const clean = restorePreview(sameOnly, existing({
+    audioKeys: ["track-1"],
+    audioFingerprints: { "track-1": "0123456789abcdef" },
+  }));
+  assert.equal(clean.audio.same, 1);
+  assert.equal(clean.audio.replace.length, 0);
+  assert.equal(clean.audio.keep.length, 0);
+  assert.equal(hasRestoreChanges(clean), false);
+
+  const withoutPrints = restorePreview(sameOnly, existing({ audioKeys: ["track-1"] }));
+  assert.equal(withoutPrints.audio.same, 0);
+  assert.deepEqual(withoutPrints.audio.replace.map((x) => x.key), ["track-1"]);
+});
+
+test("a new backup reuses unchanged audio from an earlier backup and writes changed audio", async () => {
+  const baseManifest = validateBackup(manifest({
+    includesAudio: true,
+    songs: [song("s1", "Song", 10)],
+    audio: [
+      { key: "sample:a", type: "audio/wav", size: 3, file: "audio/0001.bin" },
+      { key: "sample:b", type: "audio/wav", size: 2, file: "audio/0002.bin" },
+      { key: "sample:c", type: "audio/wav", size: 2, file: "audio/0003.bin" },
+    ],
+  }));
+  const baseBytes = await packBackup(baseManifest, new Map([
+    ["sample:a", new Uint8Array([1, 2, 3])],
+    ["sample:b", new Uint8Array([4, 5])],
+    ["sample:c", new Uint8Array([6, 7])],
+  ]));
+  const source = await reuseSourceFromBackup(baseBytes, "first.openprod-backup");
+  assert.equal(source.name, "first.openprod-backup");
+  assert.match(source.fingerprint, /^[0-9a-f]{16}$/);
+  assert.equal(source.audio.size, 3);
+  assert.equal(source.audio.get("sample:a").fingerprint.length, 16);
+
+  const next = validateBackup(manifest({
+    includesAudio: true,
+    songs: [song("s1", "Song", 10)],
+    audio: [
+      { key: "sample:a", type: "audio/wav", size: 3, file: "audio/a.wav" },
+      { key: "sample:b", type: "audio/wav", size: 2, file: "audio/b.wav" },
+      { key: "sample:c", type: "audio/wav", size: 2, file: "audio/c.wav" },
+    ],
+  }));
+  const nextFiles = new Map([
+    ["sample:a", new Uint8Array([1, 2, 3])],
+    ["sample:b", new Uint8Array([4, 5])],
+    ["sample:c", new Uint8Array([6, 8])],
+  ]);
+  let prepared;
+  const bytes = await packBackup(next, nextFiles, { reuse: source, onPrepared: (value) => { prepared = value; } });
+  const entries = await unzip(bytes);
+  const text = (name) => new TextDecoder().decode(entries.get(name));
+  const stored = JSON.parse(text("backup.json"));
+  assert.deepEqual(stored.base, { name: "first.openprod-backup", fingerprint: source.fingerprint });
+  assert.equal(stored.audio.find((item) => item.key === "sample:a").reuse, "audio/0001.bin");
+  assert.equal(stored.audio.find((item) => item.key === "sample:b").reuse, "audio/0002.bin");
+  assert.equal(stored.audio.find((item) => item.key === "sample:c").reuse, undefined);
+  assert.equal(entries.has("audio/a.wav"), false);
+  assert.equal(entries.has("audio/b.wav"), false);
+  assert.deepEqual([...entries.get("audio/c.wav")], [6, 8]);
+  assert.match(text("README.txt"), /reused from first\.openprod-backup/);
+  assert.equal(prepared.audio.filter((item) => item.reuse).length, 2);
+
+  await assert.rejects(() => unpackBackup(bytes), (error) => {
+    assert.ok(error instanceof BackupBaseNeededError);
+    assert.equal(error.base.name, "first.openprod-backup");
+    assert.match(error.message, /first\.openprod-backup/);
+    return true;
+  });
+  const loaded = await unpackBackup(bytes, { base: baseBytes });
+  assert.deepEqual([...loaded.files.get("sample:a")], [1, 2, 3]);
+  assert.deepEqual([...loaded.files.get("sample:b")], [4, 5]);
+  assert.deepEqual([...loaded.files.get("sample:c")], [6, 8]);
+  assert.equal(loaded.manifest.audio.find((item) => item.key === "sample:a").reuse, "audio/0001.bin");
+  assert.deepEqual(loaded.verification, { manifest: true, songFiles: 1, audio: 3 });
+  const result = await verifyBackup(new Blob([bytes]), { base: new Blob([baseBytes]) });
+  assert.equal(result.audioFiles, 3);
+  assert.equal(result.fingerprints, 5);
+  const loadedBlob = await unpackBackupBlob(new Blob([bytes]), { base: async (base) => base.name === "first.openprod-backup" ? new Blob([baseBytes]) : undefined });
+  assert.deepEqual([...new Uint8Array(await loadedBlob.files.get("sample:a").arrayBuffer())], [1, 2, 3]);
+
+  const otherBase = await packBackup(validateBackup(manifest({})), new Map());
+  await assert.rejects(() => unpackBackup(bytes, { base: otherBase }), /earlier backup/);
+  await assert.rejects(() => unpackBackup(bytes, { base: new Uint8Array([1, 2, 3]) }), /not an OpenProd backup/);
+  const damagedBase = new Map(await unzip(baseBytes));
+  damagedBase.set("audio/0001.bin", new Uint8Array([1, 2, 4]));
+  await assert.rejects(() => unpackBackup(bytes, { base: zip(Object.fromEntries(damagedBase)) }), /audio file does not match/);
+
+  const legacyBase = zip({ "backup.json": JSON.stringify(baseManifest), "audio/0001.bin": new Uint8Array([1]) });
+  await assert.rejects(() => reuseSourceFromBackup(legacyBase, "old.openprod-backup"), /no fingerprint/);
+  assert.throws(() => validateBackup(manifest({
+    includesAudio: true,
+    audio: [{ key: "a", type: "audio/wav", size: 1, file: "audio/a.wav", fingerprint: "0123456789abcdef", reuse: "audio/a.wav" }],
+  })), /no earlier backup details/);
+  assert.throws(() => validateBackup(manifest({ base: { name: "x", fingerprint: "nope" } })), /earlier backup details/);
 });
 
 test("stored song files in backup details must have valid paths and fingerprints", async () => {

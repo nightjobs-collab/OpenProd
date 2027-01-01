@@ -282,6 +282,8 @@ Ranked by value. Items marked Done are in the app. The rest are still ideas.
 
 **Done when.** Identical audio is not written again, and a new backup can reuse unchanged audio.
 
+**Status.** Done. Restore preview now compares local audio fingerprints with the backup fingerprints and marks identical audio as already matching, so restore does not write it again and it needs no restore space. **Back up this device** has a **Reuse unchanged audio from an earlier backup** choice. The new backup stores only changed or new audio and points at the earlier backup file for unchanged audio. Restore and **Verify backup** ask for the earlier file when it is needed, and the command line uses `--base <file>` for verify and extract. Encrypted or mismatched earlier files are refused. Tests cover identical audio in the preview, reuse from an earlier file, wrong and damaged earlier files, the command line and the browser flow.
+
 ## Suggested first change
 
-All items in section 2 to 4 are done. In section 5, items 5.1, 5.3, 5.4, 5.7, 5.8 and 5.9 are done. The rest of section 5 is the next review list.
+All items in section 2 to 4 are done. In section 5, items 5.1, 5.3, 5.4, 5.7, 5.8, 5.9 and 5.10 are done. The rest of section 5 is the next review list.

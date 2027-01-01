@@ -43,9 +43,11 @@ Usage
       --password <password>    password for an encrypted backup
   npx openprod verify <file>   check a device backup and its file fingerprints
       --password <password>    password for an encrypted backup
+      --base <file>            earlier backup file for reused audio
   npx openprod extract <file> <folder>
                                verify a device backup, then unpack its files into a folder
       --password <password>    password for an encrypted backup
+      --base <file>            earlier backup file for reused audio
   npx openprod mix <a> <b>     DJ mix the end of track a into track b with auto mix, recorded (real time)
       -o <file>                output file (default: mix.wav)
       --bars <n>               length of the blend in bars (default 16)
@@ -354,7 +356,14 @@ function readBackupEntries(file) {
   return { entries: readZipEntries(buf), encrypted };
 }
 
-function backupManifest(entries, checkFiles = true) {
+function baseFlag() {
+  const value = flag("base", undefined);
+  if (value === undefined) return undefined;
+  if (value === true) throw new Error("Add a file name after --base.");
+  return String(value);
+}
+
+function backupManifest(entries, checkFiles = true, baseFile = undefined) {
   const manifestBytes = entries.get("backup.json");
   if (!manifestBytes) throw new Error("This is not an OpenProd backup file.");
   const fpBytes = entries.get("backup.fingerprint");
@@ -376,6 +385,36 @@ function backupManifest(entries, checkFiles = true) {
       !Array.isArray(manifest.playlists) || !Array.isArray(manifest.audio)) {
     throw new Error("This backup is damaged or incomplete.");
   }
+  if (manifest.base !== undefined) {
+    if (!manifest.base || typeof manifest.base !== "object" || Array.isArray(manifest.base) ||
+        typeof manifest.base.name !== "string" || !manifest.base.name.trim() || manifest.base.name.length > 300 ||
+        typeof manifest.base.fingerprint !== "string" || !FP_HEX.test(manifest.base.fingerprint)) {
+      throw new Error("This backup is damaged or incomplete.");
+    }
+  }
+  let baseEntries;
+  let baseChecked = false;
+  const getBase = () => {
+    if (!manifest.base) throw new Error("This backup reuses audio but has no earlier backup details.");
+    if (!baseEntries) {
+      if (!baseFile) throw new Error(`This backup reuses audio from ${manifest.base.name}. Add --base <file> with that earlier backup file.`);
+      if (!existsSync(baseFile)) throw new Error(`Could not find ${baseFile}. Check the path and try again.`);
+      const buf = readFileSync(baseFile);
+      if (buf.length >= ENC_MAGIC.length && buf.subarray(0, ENC_MAGIC.length).equals(ENC_MAGIC)) {
+        throw new Error("The earlier backup file is encrypted. Choose a backup that is not encrypted.");
+      }
+      baseEntries = readZipEntries(buf);
+    }
+    if (!baseChecked) {
+      const baseManifestBytes = baseEntries.get("backup.json");
+      if (!baseManifestBytes) throw new Error("This is not an OpenProd backup file.");
+      if (shortFingerprint(baseManifestBytes) !== manifest.base.fingerprint) {
+        throw new Error("This backup uses audio from an earlier backup that does not match. Choose the right earlier backup file.");
+      }
+      baseChecked = true;
+    }
+    return baseEntries;
+  };
   const checkSongRef = (item) => {
     if (!item || typeof item !== "object" || item.file === undefined) return;
     if (typeof item.file !== "string" || !validSongPath(item.file)) throw new Error("This backup is damaged or incomplete.");
@@ -399,8 +438,16 @@ function backupManifest(entries, checkFiles = true) {
         !validAudioPath(item.file) || !Number.isInteger(item.size) || item.size < 0) {
       throw new Error("This backup is damaged or incomplete.");
     }
+    if (item.reuse !== undefined) {
+      if (typeof item.reuse !== "string" || !validAudioPath(item.reuse) || !manifest.base) {
+        throw new Error("This backup is damaged or incomplete.");
+      }
+      if (typeof item.fingerprint !== "string" || !FP_HEX.test(item.fingerprint)) {
+        throw new Error("This backup is damaged or incomplete.");
+      }
+    }
     if (!checkFiles) continue;
-    const data = entries.get(item.file);
+    const data = item.reuse ? getBase().get(item.reuse) : entries.get(item.file);
     if (!data || data.length !== item.size) throw new Error("This backup is incomplete: an audio file is missing.");
     if (item.fingerprint !== undefined) {
       if (typeof item.fingerprint !== "string" || !FP_HEX.test(item.fingerprint) || shortFingerprint(data) !== item.fingerprint) {
@@ -409,7 +456,7 @@ function backupManifest(entries, checkFiles = true) {
       fingerprints++;
     }
   }
-  return { manifest, fingerprints };
+  return { manifest, fingerprints, baseEntries };
 }
 
 function verifyBackup() {
@@ -424,7 +471,7 @@ function verifyBackup() {
   }
   try {
     const { entries, encrypted } = readBackupEntries(file);
-    const { manifest, fingerprints } = backupManifest(entries, true);
+    const { manifest, fingerprints } = backupManifest(entries, true, baseFlag());
     const deleted = Array.isArray(manifest.deleted) ? manifest.deleted.length : 0;
     const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
     console.log(`The backup is valid. ${count(manifest.songs.length, "song")}, ${count(manifest.versions.length, "earlier version")}, ${count(deleted, "recently deleted song")}, ${count(manifest.tracks.length, "DJ track")}, ${count(manifest.playlists.length, "playlist")}, ${count(manifest.audio.length, "audio file")}. ${count(fingerprints, "fingerprint")} matched.${encrypted ? " The file is locked with a password." : ""}`);
@@ -452,6 +499,7 @@ function listBackup() {
     const deleted = Array.isArray(manifest.deleted) ? manifest.deleted : [];
     const where = (item) => typeof item.file === "string" ? item.file : "in backup.json";
     console.log(`Created: ${when}${encrypted ? " (locked with a password)" : ""}`);
+    if (manifest.base) console.log(`Reuses audio from: ${manifest.base.name}`);
     console.log(`Songs: ${manifest.songs.length}`);
     for (const song of manifest.songs) console.log(`  ${song.name || song.id} (${where(song)})`);
     console.log(`Earlier versions: ${manifest.versions.length}`);
@@ -466,7 +514,10 @@ function listBackup() {
     console.log(`Playlists: ${manifest.playlists.length}`);
     for (const playlist of manifest.playlists) console.log(`  ${playlist.name || playlist.id}`);
     console.log(`Audio files: ${manifest.audio.length}`);
-    for (const item of manifest.audio) console.log(`  ${item.file} (${item.type}, ${item.size} bytes)`);
+    for (const item of manifest.audio) {
+      const reused = item.reuse && manifest.base ? `, reused from ${manifest.base.name}` : "";
+      console.log(`  ${item.file} (${item.type}, ${item.size} bytes${reused})`);
+    }
     console.log(`Files in zip: ${entries.size}`);
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
@@ -494,8 +545,17 @@ function extractBackup() {
   }
   try {
     const { entries } = readBackupEntries(file);
-    backupManifest(entries, true);
-    const names = [...entries.keys()].sort();
+    const { manifest, baseEntries } = backupManifest(entries, true, baseFlag());
+    const outputs = new Map(entries);
+    if (baseEntries) {
+      for (const item of manifest.audio) {
+        if (!item.reuse) continue;
+        const data = baseEntries.get(item.reuse);
+        if (!data) throw new Error("This backup is incomplete: an audio file is missing.");
+        outputs.set(item.file, data);
+      }
+    }
+    const names = [...outputs.keys()].sort();
     for (const name of names) if (!safeZipPath(name)) throw new Error("This backup has an unsafe file path.");
     const root = resolve(folder);
     for (const name of names) {
@@ -503,7 +563,7 @@ function extractBackup() {
       const rel = relative(root, target);
       if (!rel || rel.startsWith("..") || resolve(root, rel) !== target) throw new Error("This backup has an unsafe file path.");
       mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, entries.get(name));
+      writeFileSync(target, outputs.get(name));
     }
     console.log(`Extracted ${names.length} files to ${root}.`);
   } catch (e) {
